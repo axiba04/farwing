@@ -754,6 +754,16 @@ impl ApplicationHandler<Event> for Runner {
         let Some(state) = self.state.as_mut().filter(|state| state.window.id() == id) else {
             return;
         };
+        // shortcut: macOS pointer debugging, remove when clicks are diagnosed
+        #[cfg(target_os = "macos")]
+        if matches!(event, WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. }) {
+            tracing::debug!(
+                ?event,
+                scale = state.window.scale_factor(),
+                inner = ?state.window.inner_size(),
+                "pointer event"
+            );
+        }
         let response = state.input.on_window_event(&state.window, &event);
         let result = match event {
             WindowEvent::Focused(focused) => {
