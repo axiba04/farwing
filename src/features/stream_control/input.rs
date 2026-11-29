@@ -239,13 +239,21 @@ impl StreamControlHandle {
         }
         // The exchange runs whenever the session is up (manual "获取被控剪贴板"
         // works in view mode too); automatic sync needs control.
+        let granted = |cap: &str| {
+            state
+                .grants
+                .as_ref()
+                .is_none_or(|grants| grants.iter().any(|c| c == cap))
+        };
         let clipboard_ready = state.viewing_enabled
             && state.hello_answered
             && state.text_channel_open
+            && granted(farwing_protocol::caps::CLIPBOARD)
             && state.peer.has(crate::protocol::peer::feature::CLIPBOARD);
         self.clipboard.policy(
             clipboard_ready,
             clipboard_ready
+                && granted(farwing_protocol::caps::CONTROL)
                 && state.control_channel_open
                 && state.mouse_transport_connected
                 && mode != MouseMode::View,

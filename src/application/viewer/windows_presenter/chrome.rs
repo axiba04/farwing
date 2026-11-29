@@ -57,7 +57,7 @@ pub(in crate::application::viewer) fn player_title_bar(
             crate::ui::theme::VIEWER_CAPTION_BUTTON + 4.0
         }
         - if bar.camera {
-            2.0 * (crate::ui::theme::VIEWER_CAPTION_BUTTON + 4.0)
+            3.0 * (crate::ui::theme::VIEWER_CAPTION_BUTTON + 4.0)
         } else {
             0.0
         };
@@ -286,6 +286,9 @@ pub(in crate::application::viewer) fn player_title_bar(
         .on_disabled_hover_text(t().viewer.one_to_one)
         .clicked();
     let control = bar.stream_control.snapshot();
+    if !bar.camera {
+        clipboard_button(&mut actions, bar.stream_control, &control);
+    }
     let mic = bar.stream_control.microphone().snapshot();
     let mic_hint = if mic.pending {
         t().viewer.mic_hint_waiting
@@ -422,6 +425,53 @@ pub(in crate::application::viewer) fn player_title_bar(
     );
     ui.advance_cursor_after_rect(rect);
     action
+}
+
+fn clipboard_button(
+    ui: &mut egui::Ui,
+    handle: &StreamControlHandle,
+    control: &crate::features::stream_control::StreamControlSnapshot,
+) {
+    use crate::application::viewer::stream_menu::clipboard_sync_unavailable;
+    use crate::features::remote_input::MouseMode;
+    use crate::ui::controls::{DialogIcon, clear_notice, notice};
+
+    let clip = handle.clipboard().snapshot();
+    let text = &t().viewer;
+    let unavailable = clipboard_sync_unavailable(handle, control.hello_answered);
+    let controlling = control.ready && control.mouse_mode != MouseMode::View;
+    let hint = if !clip.enabled {
+        text.clipboard_enable_hint
+    } else if let Some(reason) = unavailable.as_deref().or(clip.error.as_deref()) {
+        reason
+    } else if clip.auto {
+        text.clipboard_disable_hint
+    } else {
+        text.clipboard_pending_hint
+    };
+    let response = ui
+        .add_enabled_ui(clip.enabled || (controlling && unavailable.is_none()), |ui| {
+            title_icon_button(ui, TitleIcon::Clipboard, clip.enabled, hint)
+        })
+        .inner
+        .on_disabled_hover_text(
+            unavailable
+                .as_deref()
+                .unwrap_or(text.clipboard_control_required),
+        );
+    if response.clicked() {
+        clear_notice(ui.ctx(), "clipboard-request-error");
+        match handle.set_clipboard_enabled(!clip.enabled) {
+            Ok(()) => clear_notice(ui.ctx(), "clipboard-error"),
+            Err(error) => notice(
+                ui.ctx(),
+                "clipboard-request-error",
+                text.clipboard_sync_failed,
+                DialogIcon::Error,
+                error.to_string(),
+            ),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]

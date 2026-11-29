@@ -675,7 +675,11 @@ pub(super) async fn publish_state(
             }
         };
         // Capabilities in effect for this participant.
-        let grants = lease.grants();
+        let mut grants = lease.grants();
+        // The owner's clipboard setting also applies to viewers with a grant.
+        if !lease.clipboard_pull().enabled {
+            grants.retain(|cap| cap != farwing_protocol::caps::CLIPBOARD);
+        }
         if last_grants.as_ref() != Some(&grants)
             && send(
                 false,

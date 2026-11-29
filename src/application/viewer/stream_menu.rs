@@ -152,6 +152,18 @@ pub(in crate::application::viewer) fn missing(cap: &str) -> String {
     (t().viewer.permission_missing)(crate::application::app::friends::cap_label(cap))
 }
 
+pub(super) fn clipboard_sync_unavailable(
+    handle: &StreamControlHandle,
+    hello_answered: bool,
+) -> Option<String> {
+    use farwing_protocol::caps::{CLIPBOARD, CONTROL};
+
+    lacking(handle, &[CLIPBOARD, CONTROL]).map(missing).or_else(|| {
+        (hello_answered && !handle.clipboard_supported())
+            .then(|| t().viewer.clipboard_unavailable.to_owned())
+    })
+}
+
 /// A bitrate in the quality menu: `1.5M`, `8M`, `22M`.
 fn mbps(bps: u32) -> String {
     let mbps = f64::from(bps) / 1_000_000.0;
@@ -557,7 +569,7 @@ pub(super) fn show_stream_control_window(
         (state.open && state.page == Page::Audio && !audio.output_devices().loaded)
             .then_some(t().viewer.reading_output_devices),
     );
-    let audio_error = audio.snapshot().error;
+    let audio_error = audio.snapshot().notice_error;
     if crate::ui::controls::observe_notice_action(
         ctx,
         "audio-output-error",
@@ -591,6 +603,14 @@ pub(super) fn show_stream_control_window(
             .map(|error| error.to_string());
     }
     let snapshot = handle.snapshot();
+    let clipboard = handle.clipboard().snapshot();
+    crate::ui::controls::observe_notice(
+        ctx,
+        "clipboard-error",
+        t().viewer.clipboard_sync_failed,
+        crate::ui::controls::DialogIcon::Error,
+        clipboard.error.as_deref().filter(|_| clipboard.enabled),
+    );
     crate::ui::controls::observe_notice(
         ctx,
         "remote-input-error",
@@ -1162,24 +1182,21 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", t().v
                                 let clip = clipboard.snapshot();
                                 let clipboard_granted = granted(handle, farwing_protocol::caps::CLIPBOARD);
                                 // Sync writes the host clipboard: it also needs control.
-                                let sync_lacking = lacking(
-                                    handle,
-                                    &[farwing_protocol::caps::CLIPBOARD, farwing_protocol::caps::CONTROL],
-                                );
-                                let mut enabled = clip.enabled && sync_lacking.is_none();
+                                let sync_unavailable = clipboard_sync_unavailable(handle, snapshot.hello_answered);
+                                let mut enabled = clip.enabled;
                                 let sync = ui
-                                    .add_enabled_ui(sync_lacking.is_none(), |ui| switch_row(ui, t().viewer.clipboard_sync, &mut enabled))
+                                    .add_enabled_ui(clip.enabled || sync_unavailable.is_none(), |ui| switch_row(ui, t().viewer.clipboard_sync, &mut enabled))
                                     .inner;
-                                let sync = match sync_lacking {
+                                let sync = match sync_unavailable.as_ref() {
                                     None => sync,
-                                    Some(cap) => sync.on_disabled_hover_text(missing(cap)),
+                                    Some(reason) => sync.on_disabled_hover_text(reason),
                                 };
                                 if sync.changed() {
                                     if let Err(error) = handle.set_clipboard_enabled(enabled) {
                                         state.local_error = Some(error.to_string());
                                     }
                                 }
-                                if enabled {
+                                if enabled && sync_unavailable.is_none() {
                                     let files_granted = granted(handle, farwing_protocol::caps::FILES);
                                     let mut files = clip.files && files_granted;
                                     let copy = ui
@@ -1193,9 +1210,8 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", t().v
                                     if copy.changed() {
                                         handle.set_clipboard_files(files);
                                     }
-                                    crate::ui::controls::progress_notice(ui.ctx(),"clipboard-wait",t().viewer.clipboard_sync,(!clip.active && snapshot.mouse_mode != MouseMode::View).then_some(t().viewer.clipboard_waiting));
-crate::ui::controls::observe_notice(ui.ctx(), "clipboard-error", t().viewer.clipboard_sync_failed, crate::ui::controls::DialogIcon::Error, clip.error.as_deref());
                                 }
+                                crate::ui::controls::progress_notice(ui.ctx(),"clipboard-wait",t().viewer.clipboard_sync,(enabled && sync_unavailable.is_none() && !clip.auto && snapshot.mouse_mode != MouseMode::View).then_some(t().viewer.clipboard_waiting));
                                 // Manual copy of the host clipboard: also for participants
                                 // without automatic sync (view mode, not controlling).
                                 let pulling = state.clipboard_pull.is_some();

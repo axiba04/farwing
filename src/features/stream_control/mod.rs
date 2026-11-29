@@ -534,6 +534,10 @@ impl StreamControlHandle {
         &self.clipboard
     }
 
+    pub(crate) fn clipboard_supported(&self) -> bool {
+        lock(&self.shared).peer.has(crate::protocol::peer::feature::CLIPBOARD)
+    }
+
     /// The other participants, their pointers and the control turn.
     pub(crate) fn participants(&self) -> &crate::features::participants::ParticipantsState {
         &self.participants
