@@ -263,7 +263,9 @@ impl Handle {
         if crate::platform::windows::host_service::resident::managed() {
             return Ok(());
         }
-        tokio::task::spawn_blocking(super::displays::recovery::recover_abandoned).await??;
+        if let Err(error) = tokio::task::spawn_blocking(super::displays::recovery::recover_abandoned).await? {
+            tracing::warn!(error = %format!("{error:#}"), "abandoned display recovery deferred");
+        }
         let screens = capture::screens()?;
         let Some(screen) = screens
             .iter()

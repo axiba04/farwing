@@ -663,7 +663,6 @@ pub(crate) fn run(parent: u32) -> Result<()> {
     SERVICE.store(parent, Ordering::Release);
     OWNER.store(true, Ordering::Release);
     tracing::info!(identity = %vault::sid(std::process::id())?, "background host identity");
-    crate::features::host::displays::recovery::recover_abandoned()?;
     let runtime = tokio::runtime::Runtime::new()?;
     let (tx, rx) = tokio::sync::mpsc::channel(8);
     let stop = tokio_util::sync::CancellationToken::new();
@@ -671,9 +670,21 @@ pub(crate) fn run(parent: u32) -> Result<()> {
     std::thread::scope(|scope| -> Result<()> {
         let displays = scope.spawn(|| {
             let mut owner = crate::features::host::displays::fallback::Maintainer::default();
+            let mut recovered = false;
             let mut last = String::new();
             while alive() {
-                if let Err(error) = owner.tick() {
+                let step = if !recovered {
+                    match crate::features::host::displays::recovery::recover_abandoned() {
+                        Ok(()) => {
+                            recovered = true;
+                            owner.tick()
+                        }
+                        Err(error) => Err(error),
+                    }
+                } else {
+                    owner.tick()
+                };
+                if let Err(error) = step {
                     let error = format!("{error:#}");
                     if error != last {
                         tracing::warn!(%error,"display maintenance deferred");

@@ -9,11 +9,28 @@ use crate::platform::display::{
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Record {
     width: u32,
     height: u32,
     hz: u32,
+}
+
+fn align_even(value: u32) -> u32 {
+    value.clamp(2, 16384) & !1
+}
+
+fn normalize_record(saved: Option<Record>, width: u32, height: u32) -> Record {
+    let raw = saved.unwrap_or(Record {
+        width,
+        height,
+        hz: 144,
+    });
+    Record {
+        width: align_even(raw.width),
+        height: align_even(raw.height),
+        hz: raw.hz,
+    }
 }
 
 fn path() -> Result<PathBuf> {
@@ -93,11 +110,7 @@ pub(super) fn ensure(
         return screen(driver);
     }
     let saved = store::read::<Record>(&path()?)?;
-    let record = saved.unwrap_or(Record {
-        width: width.clamp(2, 16384),
-        height: height.clamp(2, 16384),
-        hz: 144,
-    });
+    let record = normalize_record(saved, width, height);
     validate_modes(&[(record.width, record.height)])?;
     ensure!(
         (1..=144).contains(&record.hz),
@@ -318,4 +331,34 @@ pub(crate) fn start_background() {
                 }
             });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fallback_record_aligns_odd_dimensions_to_even() {
+        let saved = Some(Record {
+            width: 3203,
+            height: 2137,
+            hz: 144,
+        });
+        assert_eq!(
+            normalize_record(saved, 1920, 1080),
+            Record {
+                width: 3202,
+                height: 2136,
+                hz: 144,
+            }
+        );
+        assert_eq!(
+            normalize_record(None, 1, 16385),
+            Record {
+                width: 2,
+                height: 16384,
+                hz: 144,
+            }
+        );
+    }
 }
