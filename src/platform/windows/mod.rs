@@ -23,6 +23,7 @@ pub(crate) mod host_lifecycle;
 pub(crate) mod host_service;
 pub(crate) mod input;
 pub(crate) mod loopback;
+pub(crate) mod mmcss;
 pub(crate) mod notifications;
 pub(crate) mod nvenc;
 pub(crate) mod participant_overlay;

@@ -67,6 +67,7 @@ pub(super) struct Duplication {
     source: Shared,
     converter: preprocess::Converter,
     request: Option<preprocess::Request>,
+    refresh: bool,
     cursor_capture: bool,
     presented: u64,
     pointer: u64,
@@ -112,10 +113,15 @@ impl Duplication {
             source_hdr,
             source,
             request: None,
+            refresh: false,
             cursor_capture: false,
             presented: 0,
             pointer: 0,
         })
+    }
+
+    pub(super) fn force_refresh(&mut self) {
+        self.refresh = true;
     }
 
     /// A timeout means there is no new desktop image, not a lost capture source.
@@ -137,6 +143,12 @@ impl Duplication {
         // Another capture may already have acquired an image this one has
         // not converted yet.
         if source.presented == self.presented && source.pointer == self.pointer {
+            // Poll for a newer present or access loss before using the saved image.
+            let timeout_ms = if self.refresh && source.image.is_some() {
+                0
+            } else {
+                timeout_ms
+            };
             source.acquire(timeout_ms)?;
         }
         let presented = source.presented != self.presented;
@@ -146,6 +158,7 @@ impl Duplication {
         // Quality/cursor changes must also work on an otherwise static desktop.
         // Before the first real image, there is nothing safe to compose.
         if !presented
+            && !self.refresh
             && self.request == Some(request)
             && self.cursor_capture == cursor_capture
             && !pointer_changed
@@ -179,16 +192,17 @@ impl Duplication {
         }
         self.request = Some(request);
         self.cursor_capture = cursor_capture;
+        let refreshed = std::mem::take(&mut self.refresh);
         Ok(Some(Frame {
             width: output.Width,
             height: output.Height,
             texture,
-            captured: if presented {
+            captured: if presented && !refreshed {
                 source.captured
             } else {
                 std::time::Instant::now()
             },
-            is_new: presented || pointer_changed,
+            is_new: presented || pointer_changed || refreshed,
             _storage: None,
             hdr_metadata: if hdr { source.source_hdr } else { None },
         }))

@@ -2,6 +2,7 @@
 //! is reused: a repair has its own SSRC, payload type and SRTP sequence number.
 use super::protection::{Budget, Kind};
 use super::{Lease, lock};
+use crate::platform::windows::input::deadline::Timer;
 
 /// Whether the owner (a participant, or the forwarder uplink) still sends.
 type Requested = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -19,6 +20,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use webrtc::rtcp::transport_feedbacks::transport_layer_cc::TransportLayerCc;
 use webrtc::{
@@ -72,12 +74,45 @@ struct History {
     frame: Option<FrameMeta>,
     fec: Option<Bound>,
 }
+impl History {
+    fn probe_payload(&self, rtx_types: &HashMap<u8, u8>) -> Option<(&Packet, u8)> {
+        if rtx_types.is_empty() {
+            return None;
+        }
+        self.order.iter().rev().find_map(|(seq, serial)| {
+            let stored = self.packets.get(seq)?;
+            if stored.serial != *serial || stored.packet.marshal_size() < 200 {
+                return None;
+            }
+            let payload_type = *rtx_types.get(&stored.packet.header.payload_type)?;
+            Some((&stored.packet, payload_type))
+        })
+    }
+}
 struct Pacer {
     at: Instant,
     debt: f64,
     draining: bool,
     group: u64,
     rate: f64,
+    timer: Option<(Timer, Arc<Notify>)>,
+}
+impl Pacer {
+    fn new(rate: f64) -> Self {
+        let wake = Arc::new(Notify::new());
+        let timer = Timer::new(wake.clone())
+            .map(|timer| (timer, wake))
+            .map_err(|error| tracing::debug!(%error, "media pacing falls back to runtime timers"))
+            .ok();
+        Self {
+            at: Instant::now(),
+            debt: 0.0,
+            draining: false,
+            group: 1,
+            rate,
+            timer,
+        }
+    }
 }
 struct SendRate {
     samples: VecDeque<(Instant, usize)>,
@@ -261,13 +296,7 @@ impl Transport {
         let connection = Arc::new(Network {
             link: super::link::Link::from_environment(),
             direct: AtomicBool::new(false),
-            pacer: tokio::sync::Mutex::new(Pacer {
-                at: Instant::now(),
-                debt: 0.0,
-                draining: false,
-                group: 1,
-                rate: f64::from(rate) * 1.6 / 8.0,
-            }),
+            pacer: tokio::sync::Mutex::new(Pacer::new(f64::from(rate) * 1.6 / 8.0)),
             drain: Mutex::new(Drain {
                 alpha: DRAIN_INITIAL,
                 lossy: None,
@@ -772,9 +801,11 @@ impl Transport {
                 tokio::select! { _=self.0.cancel.cancelled()=>return Err(Error::ErrIoEOF),_=notified=>{} }
                 continue;
             }
+            // Serialize timer waiters so a preempted ticket cannot consume
+            // the wakeup for the new head of the queue.
+            let mut pacer = self.0.pacer.lock().await;
             let egress = tokio::select! { _=self.0.cancel.cancelled()=>return Err(Error::ErrIoEOF),guard=self.0.egress.lock()=>guard };
             if !ticket.first() {
-                drop(egress);
                 continue;
             }
             let (base_rate, burst) = {
@@ -784,7 +815,6 @@ impl Transport {
                     c.burst_bytes() as f64,
                 )
             };
-            let mut pacer = self.0.pacer.lock().await;
             let now = Instant::now();
             pacer.debt =
                 (pacer.debt - now.duration_since(pacer.at).as_secs_f64() * pacer.rate).max(0.0);
@@ -814,6 +844,9 @@ impl Transport {
             // Send a burst, then repay the full media debt. Idle
             // time cannot accumulate credit for a later oversized burst.
             if !pacer.draining && pacer.debt < burst.min(rate * 0.040) {
+                if let Some((timer, _)) = &mut pacer.timer {
+                    timer.disarm();
+                }
                 pacer.debt += bytes;
                 let group = pacer.group;
                 drop(pacer);
@@ -829,9 +862,30 @@ impl Transport {
             }
             pacer.draining = true;
             let delay = Duration::from_secs_f64(pacer.debt / rate);
-            drop(pacer);
             drop(egress);
-            tokio::select! {_ = self.0.cancel.cancelled()=>return Err(Error::ErrIoEOF),_=tokio::time::sleep(delay)=>{},_=notified=>{}}
+            let wait = async {
+                if let Some((timer, wake)) = &mut pacer.timer {
+                    let ready = wake.notified();
+                    tokio::pin!(ready);
+                    ready.as_mut().enable();
+                    match timer.arm(now + delay) {
+                        Ok(()) => {
+                            ready.await;
+                            return;
+                        }
+                        Err(error) => {
+                            tracing::debug!(%error, "media pacing falls back to runtime timers");
+                        }
+                    }
+                }
+                pacer.timer = None;
+                tokio::time::sleep(delay).await;
+            };
+            tokio::select! {
+                _ = self.0.cancel.cancelled() => return Err(Error::ErrIoEOF),
+                _ = notified => {},
+                _ = wait => {},
+            }
         }
     }
     async fn emit(
@@ -1153,22 +1207,34 @@ impl Transport {
             }
         }
     }
+    fn can_probe(&self) -> bool {
+        if self.0.tcc_id.load(Ordering::Relaxed) == 0 {
+            return false;
+        }
+        let history = lock(&self.0.history);
+        history.rtx.is_some()
+            && history.probe_payload(&lock(&self.0.rtx_types)).is_some()
+    }
+    fn probe_owner(&self) -> Option<Self> {
+        self.streams().into_iter().find(|stream| {
+            let allocated = lock(&self.0.allocations).contains_key(&stream.0.index);
+            allocated && stream.can_probe()
+        })
+    }
     fn probe_packet(&self) -> Option<(Bound, Packet, u64)> {
+        if self.0.tcc_id.load(Ordering::Relaxed) == 0 {
+            return None;
+        }
         let mut history = lock(&self.0.history);
         let bound = history.rtx.clone()?;
-        let mut packet = history.order.iter().rev().find_map(|(seq, serial)| {
-            history
-                .packets
-                .get(seq)
-                .filter(|p| p.serial == *serial && p.packet.marshal_size() >= 200)
-                .map(|p| p.packet.clone())
-        })?;
+        let (packet, payload_type) = history.probe_payload(&lock(&self.0.rtx_types))?;
+        let mut packet = packet.clone();
         let mut payload = Vec::with_capacity(packet.payload.len() + 2);
         payload.extend_from_slice(&packet.header.sequence_number.to_be_bytes());
         payload.extend_from_slice(&packet.payload);
         packet.payload = payload.into();
         packet.header.ssrc = bound.info.ssrc;
-        packet.header.payload_type = *lock(&self.0.rtx_types).get(&packet.header.payload_type)?;
+        packet.header.payload_type = payload_type;
         packet.header.sequence_number = history.rtx_sequence;
         history.rtx_sequence = history.rtx_sequence.wrapping_add(1);
         Some((bound, packet, self.0.format_epoch.load(Ordering::Acquire)))
@@ -1177,11 +1243,25 @@ impl Transport {
         // A probe cluster this far behind its byte clock is abandoned.
         const LATE_LIMIT_US: u64 = 30_000;
         let mut active = None::<(ProbeClusterConfig, Instant, usize, i64)>;
+        // Accounted bytes include estimated network overhead.
+        let retire_probe = |active: &mut Option<(ProbeClusterConfig, Instant, usize, i64)>, reason| {
+            if let Some((cluster, started, bytes, packets)) = active.take() {
+                tracing::debug!(
+                    cluster = cluster.id,
+                    target_bps = cluster.target_data_rate.bps_or(0),
+                    accounted_bytes = bytes,
+                    packets,
+                    elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+                    reason,
+                    "host probe cluster retired"
+                );
+            }
+        };
         // The runtime's timers wake 5–15 ms late at the default Windows timer
         // resolution, far coarser than a cluster's 2 ms steps: while a cluster
         // is out, wait on a high-resolution waitable timer instead.
-        let wake = Arc::new(tokio::sync::Notify::new());
-        let mut precise = crate::platform::windows::input::deadline::Timer::new(wake.clone())
+        let wake = Arc::new(Notify::new());
+        let mut precise = Timer::new(wake.clone())
             .map_err(|error| tracing::debug!(%error, "probe pacing falls back to runtime timers"))
             .ok();
         while self.active() {
@@ -1210,13 +1290,8 @@ impl Transport {
             } else {
                 tokio::select! {_=self.0.cancel.cancelled()=>break,_=tokio::time::sleep_until(tokio::time::Instant::from_std(deadline))=>{}}
             }
-            let owner = self.streams().into_iter().find(|stream| {
-                stream.0.tcc_id.load(Ordering::Relaxed) != 0
-                    && lock(&self.0.allocations).contains_key(&stream.0.index)
-                    && !lock(&stream.0.history).packets.is_empty()
-            });
-            let Some(owner) = owner else {
-                active = None;
+            let Some(owner) = self.probe_owner() else {
+                retire_probe(&mut active, "no eligible probe stream");
                 continue;
             };
             if active.is_none()
@@ -1237,12 +1312,12 @@ impl Transport {
                 continue;
             };
             if !lock(&self.0.controller).probe_is_current(cluster) {
-                active = None;
+                retire_probe(&mut active, "probe superseded");
                 continue;
             }
             let rate = cluster.target_data_rate.bps_or(0).max(0) as u64;
             if rate == 0 {
-                active = None;
+                retire_probe(&mut active, "zero target rate");
                 continue;
             }
             let minimum =
@@ -1253,7 +1328,7 @@ impl Transport {
             // than dropping the cluster: a cluster of one or two packets gives
             // no probe result. Give up only far behind.
             if *probes > 0 && elapsed_us > schedule_us + LATE_LIMIT_US {
-                active = None;
+                retire_probe(&mut active, "probe pacing fell behind");
                 continue;
             }
             if elapsed_us < schedule_us {
@@ -1264,8 +1339,10 @@ impl Transport {
             let due = ((rate as u128 * u128::from(elapsed_us + delta)) / 8_000_000) as usize;
             let burst = due.saturating_sub(*sent).clamp(step, step * 2);
             let mut bytes = 0;
+            let mut stopped = "transport stopped";
             while bytes < burst && self.active() {
                 let Some((bound, packet, epoch)) = owner.probe_packet() else {
+                    stopped = "no usable RTX payload";
                     break;
                 };
                 let info = PacedPacketInfo {
@@ -1285,23 +1362,33 @@ impl Transport {
                     )
                     .await
                 {
-                    Ok(0) => break,
+                    Ok(0) => {
+                        stopped = "packet skipped before send";
+                        break;
+                    }
                     Ok(size) => {
                         bytes += size + self.network_overhead();
                         *sent += size + self.network_overhead();
                         *probes += 1;
                     }
-                    Err(_) => break,
+                    Err(error) => {
+                        tracing::debug!(cluster = cluster.id, %error, "host probe send failed");
+                        stopped = "send failed or cancelled";
+                        break;
+                    }
                 }
             }
             // An unavailable payload/retired writer cannot advance the byte
             // clock. Retire this attempt instead of spinning on a past deadline.
             // Done once the cluster's packets and bytes are out (what the
             // probe estimator needs).
-            if bytes == 0 || (*probes >= cluster.target_probe_count as i64 && *sent >= minimum) {
-                active = None;
+            if bytes == 0 {
+                retire_probe(&mut active, stopped);
+            } else if *probes >= cluster.target_probe_count as i64 && *sent >= minimum {
+                retire_probe(&mut active, "probe complete");
             }
         }
+        retire_probe(&mut active, "transport stopped");
     }
     fn remember(&self, packet: &Packet) {
         if !self.active() {
@@ -1888,5 +1975,56 @@ impl RTPWriter for AudioWriter {
             }
         }
         Ok(size)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use webrtc::interceptor::RTPWriterFn;
+
+    #[test]
+    fn probe_owner_skips_streams_without_a_usable_rtx_payload() {
+        let bounds = super::super::parameters::Bounds {
+            reservation: 300_000,
+            maximum: 600_000,
+            initial: 300_000,
+            probe: 600_000,
+        };
+        let first = Transport::for_owner(Arc::new(|| true), CancellationToken::new(), bounds);
+        let second = first.fork(1);
+        second.configure(bounds);
+        let writer: Writer = Arc::new(RTPWriterFn(Box::new(|_, _| Box::pin(async { Ok(0) }))));
+        for stream in [&first, &second] {
+            stream.0.tcc_id.store(1, Ordering::Relaxed);
+            lock(&stream.0.rtx_types).insert(96, 97);
+            lock(&stream.0.history).rtx = Some(Bound {
+                info: StreamInfo {
+                    ssrc: 2,
+                    ..Default::default()
+                },
+                writer: writer.clone(),
+            });
+        }
+        let packet = |sequence_number, payload_type, size| Packet {
+            header: webrtc::rtp::header::Header {
+                sequence_number,
+                payload_type,
+                ..Default::default()
+            },
+            payload: Bytes::from(vec![0; size]),
+        };
+        first.remember(&packet(1, 96, 100));
+        first.remember(&packet(2, 98, 200));
+        second.remember(&packet(3, 96, 200));
+        second.remember(&packet(4, 98, 200));
+
+        assert!(!first.can_probe());
+        let owner = first.probe_owner().expect("eligible probe stream");
+        assert!(Arc::ptr_eq(&owner.0, &second.0));
+        let (_, packet, _) = owner.probe_packet().expect("RTX probe packet");
+        assert_eq!(packet.header.ssrc, 2);
+        assert_eq!(packet.header.payload_type, 97);
+        assert_eq!(&packet.payload[..2], &3u16.to_be_bytes());
     }
 }

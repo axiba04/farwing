@@ -464,6 +464,14 @@ impl Desktop {
             Backend::Remote(r) => r.hdr,
         }
     }
+    pub(super) fn present_driven(&self) -> bool {
+        matches!(self.backend, Backend::Dxgi(_))
+    }
+    pub(super) fn force_refresh(&mut self) {
+        if let Backend::Dxgi(duplication) = &mut self.backend {
+            duplication.force_refresh();
+        }
+    }
     fn replace(&mut self, backend: Backend) {
         self.recovery_probe = None;
         self.device = match &backend {

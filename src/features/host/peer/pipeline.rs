@@ -3,11 +3,12 @@
 //! and hands every frame to them. Driver objects stay on this thread; it
 //! ends when its last member leaves, or reports why it cannot go on.
 use super::super::{capture, encoder, output_size};
-use crate::platform::source::{self, FrameSource};
 use super::encode_group::{End, Group, Output};
 use crate::features::host::format::{Backend, Color, QualityTarget, Rate};
 use crate::features::host::parameters::{self, MIN_ENCODER_RATE};
 use crate::i18n::t;
+use crate::platform::source::{self, FrameSource};
+use crate::platform::windows::mmcss::CapturePriority;
 use anyhow::{Context as _, Result};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -17,6 +18,35 @@ mod metrics;
 
 /// How long one slow member among several holds the stream back.
 const PATIENCE: Duration = Duration::from_millis(100);
+
+fn advance_deadline(next: Instant, now: Instant, period: Duration) -> Instant {
+    // Keep the cadence through short delays and skip a missed period.
+    if now.saturating_duration_since(next) >= period {
+        now + period
+    } else {
+        next + period
+    }
+}
+
+fn present_timeout(next: Instant, now: Instant, wait_ms: u32, unsent_cache: bool) -> u32 {
+    let remaining = next.saturating_duration_since(now).as_nanos();
+    if remaining > 0 {
+        remaining.div_ceil(1_000_000).min(u128::from(wait_ms)) as u32
+    } else if unsent_cache {
+        // Recheck backpressure quickly on a static desktop after a missed send.
+        wait_ms.min(2)
+    } else {
+        wait_ms
+    }
+}
+
+fn cached_frame_due(last_frame: Option<Instant>, now: Instant, fps: u32, unsent_cache: bool) -> bool {
+    unsent_cache
+        || last_frame.is_none_or(|at| {
+            now.saturating_duration_since(at)
+                >= Duration::from_secs_f64(1.0 / f64::from(fps.min(30)))
+        })
+}
 
 /// How a pipeline starts: the source and the GPU scheduling of the member
 /// that opened it.
@@ -89,8 +119,10 @@ impl Drop for Reconnect {
 /// `Ok(None)`: stopped (no members left); `Ok(Some(_))`: why the members
 /// must go elsewhere.
 fn run(group: &Group, start: Start) -> Result<Option<End>> {
-    // Declared first, dropped last: after the encoder and transfer that use
-    // the device.
+    let _capture_priority = CapturePriority::enter()
+        .map_err(|error| tracing::warn!(%error, "host capture MMCSS registration failed"))
+        .ok();
+    // Keep the device alive past the encoder and transfer that use it.
     let mut reconnect = Reconnect(None);
     let _activity = crate::platform::windows::host_service::activity::Work::new();
     // Source, encoder and format stay; the rest may be retuned.
@@ -119,11 +151,8 @@ fn run(group: &Group, start: Start) -> Result<Option<End>> {
     let mut frame_metadata = std::collections::BTreeMap::new();
     let mut metrics = metrics::Metrics::default();
     let mut paused_capture_at = None::<Instant>;
-    // A new duplication can first report only the pointer; until its first
-    // image, wait for the next present rather than the next frame time.
     let mut quick_retries = 0u8;
-    // The cached image was captured before anyone took frames and is still
-    // unsent: the first frame, not a repeat.
+    // The latest cached image is still waiting for its first encode.
     let mut unsent_cache = false;
     let mut keyframe = true;
     // The pipeline's own clock; members get frames on theirs.
@@ -175,9 +204,12 @@ fn run(group: &Group, start: Start) -> Result<Option<End>> {
         // Nobody takes frames yet: open the encoder from the first image,
         // so the first frame only has to be encoded.
         let preroll = !wanted && encoder.is_none();
+        let capture_state = frames
+            .as_mut()
+            .context(t().features.peer_capture_source_missing)?;
         if !wanted && !preroll {
-            if !unsent_cache {
-                cached = None;
+            if !unsent_cache && cached.take().is_some() {
+                capture_state.force_refresh();
             }
             last_frame = None;
             keyframe = true;
@@ -185,16 +217,12 @@ fn run(group: &Group, start: Start) -> Result<Option<End>> {
             std::thread::sleep(Duration::from_millis(20));
             continue;
         }
-        if Instant::now() < next {
+        let present_driven = capture_state.present_driven();
+        let now = Instant::now();
+        if !present_driven && now < next {
             std::thread::sleep(
-                next.saturating_duration_since(Instant::now())
-                    .min(Duration::from_millis(20)),
+                next.saturating_duration_since(now).min(Duration::from_millis(20)),
             );
-            continue;
-        }
-        if wanted && group.backpressure(Instant::now(), PATIENCE) {
-            metrics.backpressure_waits += 1;
-            std::thread::sleep(Duration::from_millis(2));
             continue;
         }
         if peak < MIN_ENCODER_RATE && !preroll {
@@ -210,82 +238,82 @@ fn run(group: &Group, start: Start) -> Result<Option<End>> {
         } else {
             paused_capture_at = None;
         }
-        let hdr = key.hdr
-            && format.depth == 10
-            && frames.as_ref().is_some_and(|f| f.hdr_available());
+        let hdr = key.hdr && format.depth == 10 && capture_state.hdr_available();
         let wait_ms = ((1000.0 / f64::from(fps)).round() as u32).max(1);
         let capture_started = Instant::now();
-        // Advance the planned deadline, not the (usually late) wake-up time.
-        // Otherwise sleep/dispatch overhead is added to every frame period.
-        // A whole missed period resets the clock instead of replaying a backlog.
-        next = if capture_started.saturating_duration_since(next) >= period {
-            capture_started + period
+        let timeout = if present_driven {
+            present_timeout(next, capture_started, wait_ms.min(20), unsent_cache)
         } else {
-            next + period
+            next = advance_deadline(next, capture_started, period);
+            wait_ms
         };
-        let captured = frames
-            .as_mut()
-            .context(t().features.peer_capture_source_missing)?
-            .next(wait_ms, tier, key.cursor, hdr, key.maximum);
+        let captured = capture_state.next(timeout, tier, key.cursor, hdr, key.maximum);
         metrics.capture.record(capture_started.elapsed());
         let captured = captured?;
-        let capture_state = frames
-            .as_ref()
-            .context(t().features.peer_capture_source_missing)?;
         group.set_cursor(capture_state.cursor());
         if generation != capture_state.generation() {
             generation = capture_state.generation();
             encoder = None;
             encoder_info = None;
             cached = None;
+            unsent_cache = false;
             current = None;
             last_frame = None;
             transfer = None;
             keyframe = true;
+            if captured.is_none() {
+                capture_state.force_refresh();
+            }
         }
         described = capture_state.descriptor();
         if hdr != (key.hdr && capture_state.hdr_available() && format.depth == 10) {
             // Capture recovery or source refresh changed the effective
             // format: rebuild preprocessing and encoder before this frame.
             cached = None;
+            unsent_cache = false;
+            capture_state.force_refresh();
             continue;
         }
         if !capture_state.available() {
             cached = None;
+            unsent_cache = false;
+            capture_state.force_refresh();
             group.set_visible(false);
             std::thread::sleep(Duration::from_millis(20));
             continue;
         }
-        let frame = match captured {
-            Some(frame) => {
-                metrics.new_frames += u64::from(frame.is_new);
-                cached = Some(frame.clone());
-                unsent_cache = false;
-                frame
+        let observed = captured.is_some();
+        if let Some(frame) = captured {
+            metrics.new_frames += u64::from(frame.is_new);
+            cached = Some(frame);
+            unsent_cache = true;
+        } else {
+            metrics.empty_captures += 1;
+        }
+        let Some(cached_frame) = cached.as_ref() else {
+            if !present_driven && quick_retries > 0 {
+                quick_retries -= 1;
+                next = capture_started;
             }
-            None => {
-                metrics.empty_captures += 1;
-                let Some(mut frame) = cached.clone() else {
-                    if quick_retries > 0 {
-                        quick_retries -= 1;
-                        next = capture_started;
-                    }
-                    continue;
-                };
-                if last_frame
-                    .is_some_and(|at| at.elapsed() < Duration::from_secs_f64(1.0 / f64::from(fps.min(30))))
-                {
-                    continue;
-                }
-                frame.captured = Instant::now();
-                frame.is_new = std::mem::take(&mut unsent_cache);
-                frame
-            }
+            continue;
         };
+        let now = Instant::now();
+        if (present_driven && now < next)
+            || (!observed && !cached_frame_due(last_frame, now, fps, unsent_cache))
+        {
+            continue;
+        }
         // A zero/tiny allowance is a transport pause, not an encoder
         // failure. Do not fabricate bandwidth by clamping it to a floor.
         if peak < MIN_ENCODER_RATE && !preroll {
             continue;
+        }
+        if wanted && group.backpressure(now, PATIENCE) {
+            metrics.backpressure_waits += 1;
+            continue;
+        }
+        if present_driven {
+            next = advance_deadline(next, now, period);
         }
         let (media_rate, discard_frame) = if preroll {
             (peak, false)
@@ -295,6 +323,11 @@ fn run(group: &Group, start: Start) -> Result<Option<End>> {
         if discard_frame {
             metrics.admission_drops += 1;
             continue;
+        }
+        let mut frame = cached_frame.clone();
+        if !observed {
+            frame.captured = Instant::now();
+            frame.is_new = unsent_cache;
         }
         let size = output_size(frame.width, frame.height, tier);
         let color = if hdr { Color::Hdr } else { Color::Sdr };
@@ -400,7 +433,6 @@ fn run(group: &Group, start: Start) -> Result<Option<End>> {
             keyframe = true;
         }
         if preroll {
-            unsent_cache = true;
             tracing::debug!(?size, "host encoder prepared while connecting");
             continue;
         }
@@ -527,6 +559,7 @@ fn run(group: &Group, start: Start) -> Result<Option<End>> {
         let (encoded, plan, encode_finished) = match encoded {
             Ok(encoded) => {
                 encode_errors = 0;
+                unsent_cache = false;
                 encoded
             }
             Err(error) => {
@@ -538,6 +571,7 @@ fn run(group: &Group, start: Start) -> Result<Option<End>> {
                     encoder_info = None;
                     current = None;
                     cached = None;
+                    unsent_cache = false;
                     frames = None;
                     transfer = None;
                     encoding_device = None;
@@ -630,4 +664,43 @@ fn run(group: &Group, start: Start) -> Result<Option<End>> {
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn present_deadline_keeps_sixty_fps_at_higher_refresh_rates() {
+        let start = Instant::now();
+        let period = Duration::from_secs_f64(1.0 / 60.0);
+        for refresh in [120, 144] {
+            let mut next = start;
+            let mut count = 0;
+            for present in 0..refresh {
+                let now = start + Duration::from_secs_f64(f64::from(present) / f64::from(refresh));
+                if now >= next {
+                    next = advance_deadline(next, now, period);
+                    count += 1;
+                }
+            }
+            assert_eq!(count, 60, "{refresh} Hz");
+        }
+        let late = start + period * 2;
+        assert_eq!(advance_deadline(start, late, period), late + period);
+    }
+
+    #[test]
+    fn unsent_image_is_due_before_the_static_repeat_interval() {
+        let last = Instant::now();
+        let now = last + Duration::from_millis(17);
+        assert!(cached_frame_due(Some(last), now, 60, true));
+        assert!(!cached_frame_due(Some(last), now, 60, false));
+        assert!(cached_frame_due(
+            Some(last),
+            last + Duration::from_millis(34),
+            60,
+            false,
+        ));
+    }
 }

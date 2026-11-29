@@ -25,6 +25,12 @@ pub(crate) trait FrameSource {
     fn cursor(&self) -> Option<Snapshot> {
         None
     }
+    /// Whether `next` can wait for a desktop present.
+    fn present_driven(&self) -> bool {
+        false
+    }
+    /// Ask the source to deliver its current image again.
+    fn force_refresh(&mut self) {}
     /// The next frame scaled for `tier` within `maximum`: `None` when no new
     /// picture arrived within `timeout` ms.
     fn next(
@@ -66,6 +72,12 @@ impl FrameSource for Desktop {
     }
     fn cursor(&self) -> Option<Snapshot> {
         self.cursor.clone()
+    }
+    fn present_driven(&self) -> bool {
+        Desktop::present_driven(self)
+    }
+    fn force_refresh(&mut self) {
+        Desktop::force_refresh(self);
     }
     fn next(
         &mut self,

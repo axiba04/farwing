@@ -1,6 +1,6 @@
 //! Sender transport feedback -> GoogCC. Times are taken at actual packet egress.
 use goog_cc::{
-    GoogCcConfig, GoogCcNetworkController,
+    AlrDetectorConfig, GoogCcConfig, GoogCcNetworkController,
     experiments::FieldTrials,
     network_control::{NetworkControllerConfig, NetworkControllerInterface},
     transport::*,
@@ -57,35 +57,45 @@ struct Tracked {
     burst: Option<u64>,
 }
 
+fn field_trials() -> FieldTrials {
+    let mut field_trials = FieldTrials::default();
+    // The robust throughput estimator stays off.
+    field_trials.robust_throughput_estimator_settings.enabled = false;
+    field_trials.rapid_recovery_experiment = true;
+    field_trials.no_bitrate_increase_in_alr = false;
+    field_trials.add_pacing_to_congestion_window_pushback = true;
+    // The Rust port reads these verified screenshare thresholds directly.
+    field_trials.alr_detector_parameters = AlrDetectorConfig {
+        bandwidth_usage_ratio: 0.85,
+        start_budget_level_ratio: 0.95,
+        stop_budget_level_ratio: -0.60,
+    };
+    field_trials.probing_configuration.probe_max_allocation = true;
+    field_trials.min_alloc_as_lower_bound = false;
+    field_trials.ignore_probes_lower_than_network_state_estimate = false;
+    field_trials.limit_probes_lower_than_throughput_estimate = false;
+    field_trials.safe_reset_on_route_change.enabled = false;
+    field_trials.loss_based_control.enabled = false;
+    field_trials.loss_based_bwe_v2.enabled = false;
+    field_trials
+}
+
 impl Controller {
     pub fn new(bounds: super::parameters::Bounds) -> Self {
         let maximum = bounds.network_maximum();
-        let mut field_trials = FieldTrials::default();
-        // The robust throughput estimator stays off.
-        field_trials.robust_throughput_estimator_settings.enabled = false;
-        field_trials.rapid_recovery_experiment = true;
-        field_trials.no_bitrate_increase_in_alr = false;
-        field_trials.add_pacing_to_congestion_window_pushback = true;
-        field_trials.alr_experiment_settings.pacing_factor = 1.6;
-        field_trials.alr_experiment_settings.max_paced_queue_time = 6;
-        field_trials
-            .alr_experiment_settings
-            .alr_bandwidth_usage_percent = 85;
-        field_trials
-            .alr_experiment_settings
-            .alr_start_budget_level_percent = 95;
-        field_trials
-            .alr_experiment_settings
-            .alr_stop_budget_level_percent = -60;
-        field_trials.alr_experiment_settings.group_id = 3;
-        field_trials.probing_configuration.probe_max_allocation = true;
-        field_trials.min_alloc_as_lower_bound = false;
-        field_trials.ignore_probes_lower_than_network_state_estimate = false;
-        field_trials.limit_probes_lower_than_throughput_estimate = false;
-        field_trials.safe_reset_on_route_change.enabled = false;
-        field_trials.loss_based_control.enabled = false;
-        field_trials.loss_based_bwe_v2.enabled = false;
+        let field_trials = field_trials();
         let at = Timestamp::from_micros(1_000_000);
+        let alr = &field_trials.alr_detector_parameters;
+        tracing::info!(
+            maximum_bps = maximum,
+            startup_bps = bounds.initial,
+            alr_usage_ratio = alr.bandwidth_usage_ratio,
+            alr_start_ratio = alr.start_budget_level_ratio,
+            alr_stop_ratio = alr.stop_budget_level_ratio,
+            alr_interval_ms = field_trials.probing_configuration.alr_interval.ms(),
+            alr_scale = field_trials.probing_configuration.alr_scale,
+            "host congestion controller created"
+        );
         let core = GoogCcNetworkController::new(
             NetworkControllerConfig {
                 field_trials,
@@ -671,6 +681,21 @@ mod tests {
             initial,
             probe: 50_000_000,
         }
+    }
+
+    #[test]
+    fn goog_cc_reads_the_verified_alr_thresholds() {
+        let trials = field_trials();
+        let alr = trials.alr_detector_parameters;
+        assert_eq!(alr.bandwidth_usage_ratio, 0.85);
+        assert_eq!(alr.start_budget_level_ratio, 0.95);
+        assert_eq!(alr.stop_budget_level_ratio, -0.60);
+        let default = goog_cc::experiments::AlrExperimentSettings::default();
+        assert_eq!(
+            trials.alr_experiment_settings.alr_start_budget_level_percent,
+            default.alr_start_budget_level_percent
+        );
+        assert_eq!(trials.alr_experiment_settings.pacing_factor, default.pacing_factor);
     }
 
     #[test]
