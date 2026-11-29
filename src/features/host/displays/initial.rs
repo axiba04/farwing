@@ -73,14 +73,25 @@ impl State {
         if !self.preferences.super_enabled
             && !targets.iter().any(|t| t.available && !t.foreign())
         {
-            automatic = fallback::ensure(
-                self.fallback_driver()?,
-                virtual_size.0,
-                virtual_size.1,
-                &[],
-                true,
-            )?;
-            screens = capture::screens()?;
+            match self.fallback_driver() {
+                Ok(driver) => {
+                    automatic = fallback::ensure(
+                        driver,
+                        virtual_size.0,
+                        virtual_size.1,
+                        &[],
+                        true,
+                    )?;
+                    screens = capture::screens()?;
+                }
+                Err(error) if !screens.is_empty() => {
+                    tracing::warn!(
+                        %error,
+                        "using an existing display because the Farwing fallback driver is unavailable"
+                    );
+                }
+                Err(error) => return Err(error),
+            }
         }
         if self.preferences.super_enabled {
             let dpi = self.preferences.super_dpi;
