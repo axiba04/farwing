@@ -13,6 +13,8 @@ use std::sync::{
     mpsc,
 };
 
+const ACTIVE_POPUP_AUTO_HIDE_SECS: i64 = 10;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Mode {
     #[default]
@@ -305,6 +307,10 @@ impl EndNotices {
         }
     }
 }
+enum Dismissal {
+    Manual,
+    Automatic,
+}
 pub(super) struct Center {
     pub mode: Mode,
     pub error: Option<String>,
@@ -315,7 +321,8 @@ pub(super) struct Center {
     cards: Vec<Card>,
     /// Each card's ticket and when it first appeared.
     keys: HashMap<String, (String, i64)>,
-    dismissed: HashSet<String>,
+    dismissed: HashMap<String, Dismissal>,
+    auto_dismissed: HashSet<String>,
     view: Arc<Mutex<Vec<Card>>>,
     alive: Arc<AtomicBool>,
     opening: Arc<AtomicBool>,
@@ -355,7 +362,8 @@ impl Center {
             targets: HashMap::new(),
             cards: Vec::new(),
             keys: HashMap::new(),
-            dismissed: HashSet::new(),
+            dismissed: HashMap::new(),
+            auto_dismissed: HashSet::new(),
             view: Default::default(),
             alive: Default::default(),
             opening: Default::default(),
@@ -461,6 +469,7 @@ impl Center {
             self.generation = generation;
             self.keys.clear();
             self.dismissed.clear();
+            self.auto_dismissed.clear();
             self.claimed.clear();
             self.preview.clear();
             self.feedback = None;
@@ -475,7 +484,24 @@ impl Center {
             self.ended = EndNotices::default();
             self.last_source.clear();
         }
-        let now = chrono::Utc::now().timestamp();
+        self.update_cards(
+            host.map(|host| host.assistance.snapshot()),
+            status_snapshot,
+            active,
+            ended,
+            chrono::Utc::now().timestamp(),
+        );
+        self.worker.update(&self.cards);
+        self.open_popup();
+    }
+    fn update_cards(
+        &mut self,
+        assistance: Option<assist::Snapshot>,
+        status_snapshot: Option<crate::features::host::Status>,
+        active: Vec<Active>,
+        ended: Option<EndNotice>,
+        now: i64,
+    ) {
         let text = &t().app;
         // Transfers are not tied to a participant: only end the only one.
         let disconnect = status_snapshot
@@ -484,7 +510,8 @@ impl Center {
             .and_then(|s| s.disconnect_target())
             .map(str::to_owned);
         let mut items = Vec::new();
-        if let Some(host) = host {
+        let mut auto_hide_keys = HashSet::new();
+        if let Some(snapshot) = assistance {
             let ended = ended.map(|mut notice| {
                 if let Some(source) = self.last_source.get(&notice.peer) {
                     notice.card.body = source.clone();
@@ -492,7 +519,6 @@ impl Center {
                 notice
             });
             self.ended.observe(ended, now);
-            let snapshot = host.assistance.snapshot();
             if snapshot.error != self.assist_error {
                 self.assist_error = snapshot.error.clone();
                 if let Some(error) = snapshot.error {
@@ -595,6 +621,7 @@ impl Center {
                     text.remote_connection_lost
                 };
                 if connected && !active.lost {
+                    auto_hide_keys.insert(active.key.clone());
                     self.last_source
                         .insert(active.key.clone(), clean(&active.caption.source));
                 }
@@ -668,8 +695,10 @@ impl Center {
         self.keys.retain(|key, _| valid.contains(key));
         let mut cards = Vec::new();
         let mut targets = HashMap::new();
+        let mut shown = Vec::new();
         for (key, mut card, request) in items {
             let chat = key.strip_prefix("chat:").and_then(|id| id.parse().ok());
+            let auto_hide = auto_hide_keys.contains(&key);
             let (ticket, at) = self
                 .keys
                 .entry(key)
@@ -681,34 +710,46 @@ impl Center {
             if card.confirmation && card.busy {
                 card.detail = text.submitting_ellipsis.into();
             }
+            let preview = self.preview.contains(&ticket);
+            if auto_hide
+                && !preview
+                && now >= at.saturating_add(ACTIVE_POPUP_AUTO_HIDE_SECS)
+                && self.auto_dismissed.insert(ticket.clone())
+            {
+                self.dismissed
+                    .entry(ticket.clone())
+                    .or_insert(Dismissal::Automatic);
+            }
+            let dismissed = match self.dismissed.get(&ticket) {
+                Some(Dismissal::Manual) => true,
+                Some(Dismissal::Automatic) => auto_hide,
+                None => false,
+            };
+            if (self.mode.gui() || preview) && !dismissed {
+                shown.push(card.clone());
+            }
             targets.insert(
                 ticket,
                 Target {
                     disconnect: card.disconnect.clone(),
                     folder: card.transfer.as_ref().and_then(|t| t.folder.clone()),
-                    generation,
+                    generation: self.generation,
                     request,
                     chat,
                 },
             );
             cards.push(card);
         }
-        self.dismissed.retain(|t| targets.contains_key(t));
+        self.dismissed.retain(|t, _| targets.contains_key(t));
+        self.auto_dismissed.retain(|t| targets.contains_key(t));
         self.targets = targets;
         self.claimed.retain(|t| self.targets.contains_key(t));
         self.preview.retain(|t| self.targets.contains_key(t));
         self.cards = cards;
-        let shown = self
-            .cards
-            .iter()
-            .filter(|c| {
-                (self.mode.gui() || self.preview.contains(&c.ticket))
-                    && !self.dismissed.contains(&c.ticket)
-            })
-            .cloned()
-            .collect();
         *lock(&self.view) = shown;
-        self.worker.update(&self.cards);
+    }
+    fn open_popup(&mut self) {
+        let text = &t().app;
         if !lock(&self.view).is_empty()
             && !self.alive.load(Ordering::Acquire)
             && !self.opening.swap(true, Ordering::AcqRel)
@@ -912,7 +953,9 @@ impl DeviceCenterApp {
                     }
                 }
                 Verb::Dismiss => {
-                    self.notifications.dismissed.insert(action.ticket);
+                    self.notifications
+                        .dismissed
+                        .insert(action.ticket, Dismissal::Manual);
                 }
                 Verb::OpenFolder => {
                     if let Some(folder) = target.folder.clone() {
@@ -944,5 +987,133 @@ impl DeviceCenterApp {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::host::Status;
+    use crate::ui::chrome::TitleBarAlert;
+
+    fn active(lost: bool) -> Active {
+        Active {
+            key: active_key("client", "device", "session"),
+            disconnect: Some("session".into()),
+            caption: TitleBarAlert {
+                source: "Remote device".into(),
+                duration: String::new(),
+            },
+            lost,
+        }
+    }
+
+    fn status(connected: bool) -> Status {
+        Status {
+            connected,
+            ..Default::default()
+        }
+    }
+
+    fn refresh_active(center: &mut Center, now: i64) {
+        center.update_cards(
+            Some(assist::Snapshot::default()),
+            Some(status(true)),
+            vec![active(false)],
+            None,
+            now,
+        );
+    }
+
+    #[test]
+    fn active_popup_hides_after_ten_seconds_but_remains_available() {
+        let mut center = Center::new(&egui::Context::default());
+        refresh_active(&mut center, 100);
+        let ticket = center.cards[0].ticket.clone();
+
+        refresh_active(&mut center, 109);
+        assert_eq!(lock(&center.view).len(), 1);
+
+        refresh_active(&mut center, 110);
+        assert!(lock(&center.view).is_empty());
+        assert!(center.available());
+        assert_eq!(center.cards[0].ticket, ticket);
+        assert_eq!(center.targets[&ticket].disconnect.as_deref(), Some("session"));
+        assert!(center.auto_dismissed.contains(&ticket));
+
+        center.update_cards(None, None, vec![], None, 111);
+        assert!(!center.available());
+        assert!(center.auto_dismissed.is_empty());
+        assert!(center.dismissed.is_empty());
+    }
+
+    #[test]
+    fn reopened_active_popup_stays_visible_until_dismissed() {
+        let mut center = Center::new(&egui::Context::default());
+        refresh_active(&mut center, 100);
+        refresh_active(&mut center, 110);
+        assert!(lock(&center.view).is_empty());
+
+        center.reopen();
+        refresh_active(&mut center, 111);
+        assert_eq!(lock(&center.view).len(), 1);
+        refresh_active(&mut center, 130);
+        assert_eq!(lock(&center.view).len(), 1);
+
+        let ticket = center.cards[0].ticket.clone();
+        center.dismissed.insert(ticket, Dismissal::Manual);
+        refresh_active(&mut center, 131);
+        assert!(lock(&center.view).is_empty());
+    }
+
+    #[test]
+    fn confirmation_pairing_and_lost_popups_do_not_auto_hide() {
+        for (connected, lost, pairing) in [(true, true, None), (false, false, Some("123456"))] {
+            let mut center = Center::new(&egui::Context::default());
+            let assistance = assist::Snapshot {
+                pending: Some(assist::Confirmation {
+                    id: "request".into(),
+                    token: "token".into(),
+                    name: "Visitor".into(),
+                    expires_at: 140,
+                    responding: false,
+                    device_id: String::new(),
+                    public_key: String::new(),
+                    caps_limit: None,
+                    pairing: pairing.map(str::to_owned),
+                    control: false,
+                }),
+                ..Default::default()
+            };
+            for now in [100, 120] {
+                center.update_cards(
+                    Some(assistance.clone()),
+                    Some(status(connected)),
+                    vec![active(lost)],
+                    None,
+                    now,
+                );
+                assert_eq!(lock(&center.view).len(), 2);
+                assert!(center.auto_dismissed.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn hidden_active_popup_shows_connection_loss_for_the_same_ticket() {
+        let mut center = Center::new(&egui::Context::default());
+        refresh_active(&mut center, 100);
+        refresh_active(&mut center, 110);
+        let ticket = center.cards[0].ticket.clone();
+        assert!(lock(&center.view).is_empty());
+
+        center.update_cards(
+            Some(assist::Snapshot::default()),
+            Some(status(false)),
+            vec![active(true)],
+            None,
+            111,
+        );
+        assert_eq!(lock(&center.view)[0].ticket, ticket);
     }
 }
