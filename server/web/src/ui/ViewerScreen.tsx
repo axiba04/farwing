@@ -572,7 +572,12 @@ export function ViewerScreen({
     if (!v) return;
     v.muted = !v.muted;
     setMuted(v.muted);
-    if (!v.muted) void v.play().catch(() => undefined);
+    if (!v.muted) {
+      void v.play().catch(() => {
+        v.muted = true;
+        setMuted(true);
+      });
+    }
   }, []);
 
   const screenshot = useCallback(() => {

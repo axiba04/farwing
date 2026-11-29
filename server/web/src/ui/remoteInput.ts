@@ -53,6 +53,8 @@ export function useRemoteInput({
     if (!active || !el) return;
     const input = () => viewer.current?.input;
     const locked = () => document.pointerLockElement === el;
+    const localControl = (target: EventTarget | null) =>
+      !locked() && target instanceof Element && !!target.closest('button, a, input, select, textarea, [role="button"]');
     el.focus({ preventScroll: true });
 
     /// Normalized position on the host screen; outside the picture only
@@ -152,6 +154,7 @@ export function useRemoteInput({
     // Mouse ------------------------------------------------------------------
     let swallow = false;
     const pointerDown = (e: PointerEvent) => {
+      if (localControl(e.target)) return;
       if (e.pointerType === 'touch') {
         if (touchNative) {
           e.preventDefault();
@@ -180,7 +183,7 @@ export function useRemoteInput({
       else moveTo(e.clientX, e.clientY, !!input()?.holding);
     };
     const mouseDown = (e: MouseEvent) => {
-      if (swallow) return;
+      if (swallow || localControl(e.target)) return;
       const button = wireButton(e.button);
       if (button === undefined) return;
       e.preventDefault();
@@ -189,6 +192,7 @@ export function useRemoteInput({
       input()?.button(button, true);
     };
     const mouseUp = (e: MouseEvent) => {
+      if (localControl(e.target) && !input()?.holding) return;
       const button = wireButton(e.button);
       if (button === undefined) return;
       // X1/X2 would go back/forward in the browser.
@@ -201,6 +205,7 @@ export function useRemoteInput({
       input()?.button(button, false);
     };
     const wheel = (e: WheelEvent) => {
+      if (localControl(e.target)) return;
       e.preventDefault();
       if (!locked() && !moveTo(e.clientX, e.clientY, false)) return;
       input()?.wheel(e);
@@ -309,6 +314,7 @@ export function useRemoteInput({
     const pointerEnd = (e: PointerEvent) => {
       const cancel = e.type === 'pointercancel';
       if (e.pointerType === 'pen' && penNative) {
+        if (localControl(e.target) && input()?.penState !== 'contact') return;
         penSample(e, cancel ? PenPhase.CANCEL : PenPhase.UP);
         return;
       }
