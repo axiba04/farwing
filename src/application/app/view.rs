@@ -33,6 +33,7 @@ mod notices;
 mod power;
 mod records;
 mod settings;
+mod startup;
 mod status_bar;
 mod this_device;
 mod remote_diagnostics;
@@ -93,6 +94,7 @@ pub(super) struct CenterUi {
     legal_document: Option<about::LegalDocument>,
     logs: logs::LogUi,
     diagnostics: diagnostics_panel::ViewState,
+    startup: startup::ViewState,
     wol_setup: wol_setup::ViewState,
     host_assist_password: Option<host_assist::PasswordEditor>,
     host_assist_settings_open: bool,

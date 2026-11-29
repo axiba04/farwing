@@ -509,18 +509,10 @@ async fn run(
             .map(|(k, _)| k.clone())
             .collect::<Vec<_>>();
         for key in finished {
-            if let Some((_, t)) = running.remove(&key) {
-                if let Err(e) = t.await {
-                    let message = (crate::i18n::t().features.transfer_worker_stopped)(&e.to_string());
-                    if let Some(mut record) = repo.get(&key) {
-                        record.state = TaskState::Failed;
-                        record.error = Some(message.clone());
-                        if let Err(error) = repo.save(&record) {
-                            repo.report(error.to_string());
-                        }
-                    }
-                    repo.report(message);
-                }
+            if let Some((_, task)) = running.remove(&key)
+                && let Err(error) = task.await
+            {
+                report_worker_failure(&repo, &key, error);
             }
         }
         if stop.is_cancelled() {
@@ -593,8 +585,11 @@ async fn run(
                     for (c, _) in running.values() {
                         c.cancel();
                     }
-                    for (_, (_, task)) in running.drain() {
-                        task.await?;
+                    // Finish every worker's cleanup before processing ResumeAll.
+                    for (key, (_, task)) in running.drain() {
+                        if let Err(error) = task.await {
+                            report_worker_failure(&repo, &key, error);
+                        }
                     }
                     let mut records = lock(&repo.records);
                     let mut next = records.clone();
@@ -843,6 +838,18 @@ async fn run(
     }
     Ok(())
 }
+fn report_worker_failure(repo: &Repository, key: &str, error: tokio::task::JoinError) {
+    let message = (t().features.transfer_worker_stopped)(&error.to_string());
+    if let Some(mut record) = repo.get(key) {
+        record.state = TaskState::Failed;
+        record.error = Some(message.clone());
+        if let Err(error) = repo.save(&record) {
+            tracing::warn!(%error, "could not persist file transfer worker failure");
+        }
+    }
+    repo.report(message);
+}
+
 fn pause_queued(repo: &Repository) -> Result<()> {
     let queued = lock(&repo.records)
         .iter()
@@ -950,6 +957,7 @@ async fn manage(c: Command, wire: Option<Arc<Transport>>, stop: CancellationToke
         };
     }
     tokio::task::spawn_blocking(move || -> Result<()> {
+        ensure!(!stop.is_cancelled(), "{}", t().features.transfer_cancelled);
         let p = PathBuf::from(path);
         let parent = storage::canonical_dir(if kind == 0 {
             &p
@@ -967,10 +975,12 @@ async fn manage(c: Command, wire: Option<Arc<Transport>>, stop: CancellationToke
         };
         let _locks = storage::parents(&parent, &relative, false)?;
         let target = parent.join(&relative);
+        ensure!(!stop.is_cancelled(), "{}", t().features.transfer_cancelled);
         match kind {
             0 => std::fs::create_dir(target)?,
             1 => {
                 ensure!(!parent.join(&name).exists(), "{}", t().features.transfer_name_exists);
+                ensure!(!stop.is_cancelled(), "{}", t().features.transfer_cancelled);
                 std::fs::rename(target, parent.join(name))?;
             }
             2 => std::fs::remove_file(target)?,

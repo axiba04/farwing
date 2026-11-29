@@ -156,8 +156,11 @@ impl DeviceCenterApp {
                             .host
                             .as_ref()
                             .is_some_and(|h| h.status().session_active);
-                        crate::ui::controls::page_scroll("settings-service")
-                            .show(ui, |ui| self.center_ui.components.management(ui, active));
+                        crate::ui::controls::page_scroll("settings-service").show(ui, |ui| {
+                            self.startup_settings(ui);
+                            ui.add_space(12.0);
+                            self.center_ui.components.management(ui, active);
+                        });
                     }
                     SettingsTab::Diagnostics => self.diagnostics_page(ui),
                     SettingsTab::Logs => self.logs_page(ui),

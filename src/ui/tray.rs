@@ -42,7 +42,7 @@ pub(crate) fn set_voice(in_voice: bool, muted: bool, deafened: bool, call: bool)
     let before = VOICE.swap(bits, Ordering::Relaxed);
     let window = WINDOW.load(Ordering::Relaxed);
     if (before & 0b1001) != (bits & 0b1001) && window != 0 {
-        show(HWND(window as *mut _), NIM_MODIFY);
+        show(HWND(window as *mut _), NIM_MODIFY, STATE.load(Ordering::Relaxed));
     }
 }
 
@@ -161,7 +161,7 @@ fn icon(state: u8) -> HICON {
     }
 }
 
-fn data(window: HWND, icon: HICON) -> NOTIFYICONDATAW {
+fn data(window: HWND, icon: HICON, state: u8, voice: u8) -> NOTIFYICONDATAW {
     let mut data = NOTIFYICONDATAW {
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: window,
@@ -173,12 +173,11 @@ fn data(window: HWND, icon: HICON) -> NOTIFYICONDATAW {
     };
     // Non-default profiles show their name so concurrent instances are distinguishable.
     let mut tip = crate::product::display_name();
-    match STATE.load(Ordering::Relaxed) {
+    match state {
         1 => tip = format!("{tip} · {}", t().controls.tray_controlled),
         2 => tip = format!("{tip} · {}", t().controls.tray_connections_off),
         _ => {}
     }
-    let voice = VOICE.load(Ordering::Relaxed);
     if voice & 1 != 0 {
         let v = &t().voice;
         tip = format!("{tip} · {}", if voice & 8 != 0 { v.in_call } else { v.connected });
@@ -190,21 +189,23 @@ fn data(window: HWND, icon: HICON) -> NOTIFYICONDATAW {
     data
 }
 
-/// Add (or update) the icon for the current state and taskbar colour.
-fn show(window: HWND, message: NOTIFY_ICON_MESSAGE) -> bool {
-    let mut icon = icon(STATE.load(Ordering::Relaxed));
-    if VOICE.load(Ordering::Relaxed) & 1 != 0 && !icon.is_invalid() {
+/// Add or update the icon using the requested state and taskbar colour.
+fn show(window: HWND, message: NOTIFY_ICON_MESSAGE, state: u8) -> bool {
+    let mut icon = icon(state);
+    if icon.is_invalid() {
+        return false;
+    }
+    let voice = VOICE.load(Ordering::Relaxed);
+    if voice & 1 != 0 {
         icon = with_dot(icon);
     }
-    let shown = unsafe { Shell_NotifyIconW(message, &data(window, icon)).as_bool() };
-    if !icon.is_invalid() {
-        // The shell keeps its own copy.
-        let _ = unsafe { DestroyIcon(icon) };
-    }
+    let shown = unsafe { Shell_NotifyIconW(message, &data(window, icon, state, voice)).as_bool() };
+    // The shell keeps its own copy.
+    let _ = unsafe { DestroyIcon(icon) };
     shown
 }
 fn add(window: HWND) -> bool {
-    show(window, NIM_ADD)
+    show(window, NIM_ADD, STATE.load(Ordering::Relaxed))
 }
 impl Tray {
     pub fn new() -> Result<Self> {
@@ -240,8 +241,12 @@ impl Tray {
     }
     pub fn set_state(&self, state: TrayState, full_exit: bool) {
         FULL_EXIT.store(full_exit, Ordering::Relaxed);
-        if STATE.swap(state as u8, Ordering::Relaxed) != state as u8 {
-            show(self.window, NIM_MODIFY);
+        if STATE.load(Ordering::Relaxed) != state as u8 {
+            if show(self.window, NIM_MODIFY, state as u8) {
+                STATE.store(state as u8, Ordering::Relaxed);
+            } else {
+                tracing::debug!(?state, "tray icon update was not accepted");
+            }
         }
     }
 }
@@ -249,7 +254,7 @@ impl Drop for Tray {
     fn drop(&mut self) {
         unsafe {
             WINDOW.store(0, Ordering::Relaxed);
-            let _ = Shell_NotifyIconW(NIM_DELETE, &data(self.window, HICON::default()));
+            let _ = Shell_NotifyIconW(NIM_DELETE, &data(self.window, HICON::default(), 0, 0));
             let _ = DestroyWindow(self.window);
         }
     }
@@ -266,7 +271,7 @@ unsafe extern "system" fn procedure(
     }
     // The taskbar's colour or the display scale changed.
     if message == WM_SETTINGCHANGE || message == WM_DPICHANGED || message == WM_DISPLAYCHANGE {
-        show(window, NIM_MODIFY);
+        show(window, NIM_MODIFY, STATE.load(Ordering::Relaxed));
     }
     if message == CALLBACK {
         match lparam.0 as u32 {
