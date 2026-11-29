@@ -28,7 +28,6 @@ pub(super) struct ScreenTabBar {
     pending: Option<i32>,
     error: Option<String>,
     command: Option<TabCommand>,
-    software_only: bool,
 }
 
 impl ScreenTabBar {
@@ -84,7 +83,7 @@ impl ScreenTabBar {
                                     name,
                                     selected,
                                     pending,
-                                    !self.software_only,
+                                    true,
                                     closable,
                                     camera,
                                 )
@@ -125,10 +124,9 @@ impl ScreenTabBar {
                                     t().camera.picture_in_picture,
                                     "",
                                     None,
-                                    !self.software_only,
+                                    true,
                                     false,
                                 )
-                                .on_disabled_hover_text(t().viewer.software_single_window)
                                 .clicked()
                             {
                                 self.command = Some(TabCommand::PictureInPicture(*id));
@@ -139,10 +137,9 @@ impl ScreenTabBar {
                                 t().viewer.open_in_window,
                                 "",
                                 None,
-                                !self.software_only,
+                                true,
                                 false,
                             )
-                            .on_disabled_hover_text(t().viewer.software_single_window)
                             .clicked()
                             {
                                 if let Ok(origin) = window.outer_position() {
@@ -538,7 +535,6 @@ impl ScreenWindows {
         let (task, result) = self.factory.open(
             screen_id,
             display,
-            slot.selected,
             cancelled_pending,
             move || repaint.request_repaint(),
         );
@@ -638,13 +634,6 @@ impl ScreenWindows {
         if source.tabs.len() == 1 && !pip {
             source.window.set_outer_position(position);
             return Ok(());
-        }
-        if source
-            .app
-            .as_ref()
-            .is_some_and(|app| app._session.is_software())
-        {
-            bail!(t().viewer.software_single_window);
         }
         let target = {
             let window = event_loop.create_window(
@@ -746,7 +735,6 @@ impl ScreenWindows {
         for slot in self.windows.values_mut() {
             if let Some(app) = slot.app.as_mut() {
                 app.screen_tabs.device_switch = self.factory.device_switch.clone();
-                app.screen_tabs.software_only = app._session.is_software();
                 app.screen_tabs.tabs = slot
                     .tabs
                     .iter()
@@ -762,13 +750,6 @@ impl ScreenWindows {
             .values()
             .flat_map(|slot| {
                 slot.selected
-                    .filter(|_| {
-                        !(slot.pending.is_some()
-                            && slot
-                                .app
-                                .as_ref()
-                                .is_some_and(|app| app._session.is_software()))
-                    })
                     .into_iter()
                     .chain(slot.pending.as_ref().map(|pending| pending.id))
             })

@@ -35,9 +35,9 @@ pub struct PerformanceSnapshot {
     /// interval average); 0 at low latency.
     pub frame_delay_buffer_ms: u64,
     /// Primary packets the network lost over the last second, repaired or not.
-    pub packet_loss_percent: f64,
+    pub packet_loss_percent: Option<f64>,
     /// Packets that stayed missing after RTX/FEC, over the same packets.
-    pub unrepaired_loss_percent: f64,
+    pub unrepaired_loss_percent: Option<f64>,
     pub lost_packets: u64,
     pub unrepaired_lost_packets: u64,
     pub rtp_jitter_ms: f64,
@@ -177,11 +177,9 @@ struct PerformanceInner {
     tracks: RwLock<std::collections::BTreeMap<u64, std::sync::Weak<PerformanceInner>>>,
     started_at: Instant,
     received_bytes: AtomicU64,
-    expected_packets: AtomicU64,
     /// All tracks' primary packets expected and arrived, and RTP bytes
     /// received (kept by the session).
     session_packets: (AtomicU64, AtomicU64, AtomicU64),
-    arrived_packets: AtomicU64,
     final_lost_packets: AtomicU64,
     rtp_jitter_micros: AtomicU64,
     target_playout_delay_micros: AtomicU64,
@@ -477,6 +475,10 @@ struct LatencyState {
 }
 
 struct RtpTimingState {
+    expected_packets: u64,
+    arrived_packets: u64,
+    last_sequence_progress: Option<Instant>,
+    sequence_baseline: Option<Instant>,
     last_arrival: Option<Instant>,
     base_arrival: Option<Instant>,
     base_timestamp: u32,
@@ -602,8 +604,16 @@ struct RateState {
     decode_fps: f64,
     render_fps: f64,
     actual_fps: f64,
-    packet_loss_percent: f64,
-    unrepaired_loss_percent: f64,
+    loss: Option<LossSample>,
+}
+
+const LOSS_FRESH: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Copy)]
+struct LossSample {
+    at: Instant,
+    received: f64,
+    unrepaired: f64,
 }
 
 impl PerformanceMonitor {
@@ -615,9 +625,7 @@ impl PerformanceMonitor {
                 tracks: RwLock::new(std::collections::BTreeMap::new()),
                 started_at: now,
                 received_bytes: AtomicU64::new(0),
-                expected_packets: AtomicU64::new(0),
                 session_packets: (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)),
-                arrived_packets: AtomicU64::new(0),
                 final_lost_packets: AtomicU64::new(0),
                 rtp_jitter_micros: AtomicU64::new(0),
                 target_playout_delay_micros: AtomicU64::new(0),
@@ -686,10 +694,13 @@ impl PerformanceMonitor {
                     decode_fps: 0.0,
                     render_fps: 0.0,
                     actual_fps: 0.0,
-                    packet_loss_percent: 0.0,
-                    unrepaired_loss_percent: 0.0,
+                    loss: None,
                 }),
                 rtp_timing: Mutex::new(RtpTimingState {
+                    expected_packets: 0,
+                    arrived_packets: 0,
+                    last_sequence_progress: None,
+                    sequence_baseline: None,
                     last_arrival: None,
                     base_arrival: None,
                     base_timestamp: 0,
@@ -745,18 +756,6 @@ impl PerformanceMonitor {
         session.session_packets.2.fetch_add(bytes as u64, Ordering::Relaxed);
     }
 
-    /// One packet arrived on the primary media SSRC (padding included, not
-    /// RTX or FEC repair), making `expected` more packets known to be sent.
-    pub(crate) fn record_primary_arrival(&self, expected: u64) {
-        self.inner
-            .expected_packets
-            .fetch_add(expected, Ordering::Relaxed);
-        self.inner.arrived_packets.fetch_add(1, Ordering::Relaxed);
-        let session = self.session.as_ref().unwrap_or(&self.inner);
-        session.session_packets.0.fetch_add(expected, Ordering::Relaxed);
-        session.session_packets.1.fetch_add(1, Ordering::Relaxed);
-    }
-
     /// Primary video packets known to be sent, those that arrived, and RTP
     /// bytes received, over all tracks of the session.
     pub(crate) fn media_counts(&self) -> (u64, u64, u64) {
@@ -797,10 +796,36 @@ impl PerformanceMonitor {
             .fetch_max(frames, Ordering::Relaxed);
     }
 
-    pub(crate) fn record_video_rtp_arrival(&self, timestamp: u32) {
+    pub(crate) fn reset_receive_loss(&self) {
+        let mut rates = mutex_lock(&self.inner.rates);
+        let mut timing = mutex_lock(&self.inner.rtp_timing);
+        timing.last_sequence_progress = None;
+        timing.sequence_baseline = Some(Instant::now());
+        rates.expected_packets = timing.expected_packets;
+        rates.arrived_packets = timing.arrived_packets;
+        rates.final_lost_packets = self.inner.final_lost_packets.load(Ordering::Relaxed);
+        rates.loss = None;
+    }
+
+    /// Observe an original packet on the primary SSRC, including padding.
+    pub(crate) fn record_video_rtp_arrival(&self, timestamp: u32, advance: Option<u64>) {
         let now = Instant::now();
         let mut timing = mutex_lock(&self.inner.rtp_timing);
         timing.last_arrival = Some(now);
+        match advance {
+            Some(0) => {}
+            Some(_) => timing.last_sequence_progress = Some(now),
+            None => {
+                timing.sequence_baseline = Some(now);
+                timing.last_sequence_progress = None;
+            }
+        }
+        let expected = advance.unwrap_or(1);
+        timing.expected_packets += expected;
+        timing.arrived_packets += 1;
+        let session = self.session.as_ref().unwrap_or(&self.inner);
+        session.session_packets.0.fetch_add(expected, Ordering::Relaxed);
+        session.session_packets.1.fetch_add(1, Ordering::Relaxed);
         let Some(base_arrival) = timing.base_arrival else {
             timing.base_arrival = Some(now);
             timing.base_timestamp = timestamp;
@@ -1482,7 +1507,17 @@ impl PerformanceMonitor {
         let rtt_at = common.current_delay_observed_micros.load(Ordering::Relaxed);
         let rtt_at =
             (rtt_at != u64::MAX).then(|| common.started_at + Duration::from_micros(rtt_at));
-        let packet_at = mutex_lock(&self.inner.rtp_timing).last_arrival;
+        let (packet_at, lost_packets, loss) = {
+            let timing = mutex_lock(&self.inner.rtp_timing);
+            (
+                timing.last_arrival,
+                timing.expected_packets.saturating_sub(timing.arrived_packets),
+                rates.loss.filter(|sample| {
+                    now.saturating_duration_since(sample.at) <= LOSS_FRESH
+                        && timing.sequence_baseline.is_none_or(|at| sample.at > at)
+                }),
+            )
+        };
         let media_rtt_at = self
             .inner
             .measured_media_rtt_observed_micros
@@ -1513,13 +1548,9 @@ impl PerformanceMonitor {
             frame_delay_ms,
             frame_delay_buffer_ms,
             current_delay_ms: optional_millis(common.current_delay_micros.load(Ordering::Relaxed)),
-            packet_loss_percent: rates.packet_loss_percent,
-            unrepaired_loss_percent: rates.unrepaired_loss_percent,
-            lost_packets: self
-                .inner
-                .expected_packets
-                .load(Ordering::Relaxed)
-                .saturating_sub(self.inner.arrived_packets.load(Ordering::Relaxed)),
+            packet_loss_percent: loss.map(|sample| sample.received),
+            unrepaired_loss_percent: loss.map(|sample| sample.unrepaired),
+            lost_packets,
             unrepaired_lost_packets: self.inner.final_lost_packets.load(Ordering::Relaxed),
             rtp_jitter_ms: micros_to_millis(self.inner.rtp_jitter_micros.load(Ordering::Relaxed)),
             target_playout_delay_ms: micros_to_millis(
@@ -1619,11 +1650,7 @@ impl PerformanceMonitor {
             now,
             self.inner.presentation_epoch.load(Ordering::Relaxed),
             [
-                Observation::new(
-                    snapshot.packet_loss_percent,
-                    packet_at.map(|at| at.min(rates.sampled_at)),
-                    rate_fresh,
-                ),
+                loss.and_then(|sample| Observation::new(sample.received, Some(sample.at), LOSS_FRESH)),
                 snapshot
                     .current_delay_ms
                     .and_then(|v| Observation::new(v, rtt_at, Duration::from_secs(5))),
@@ -1661,8 +1688,10 @@ impl PerformanceMonitor {
         }
         let seconds = elapsed.as_secs_f64();
         let received_bytes = self.inner.received_bytes.load(Ordering::Relaxed);
-        let expected_packets = self.inner.expected_packets.load(Ordering::Relaxed);
-        let arrived_packets = self.inner.arrived_packets.load(Ordering::Relaxed);
+        let (expected_packets, arrived_packets, progress_at) = {
+            let timing = mutex_lock(&self.inner.rtp_timing);
+            (timing.expected_packets, timing.arrived_packets, timing.last_sequence_progress)
+        };
         let final_lost_packets = self.inner.final_lost_packets.load(Ordering::Relaxed);
         let received_frames = self.inner.received_frames.load(Ordering::Relaxed);
         let decoded_frames = self.inner.decoded_frames.load(Ordering::Relaxed);
@@ -1681,12 +1710,15 @@ impl PerformanceMonitor {
         let lost_delta =
             expected_delta.saturating_sub(arrived_packets.saturating_sub(rates.arrived_packets));
         let unrepaired_delta = final_lost_packets.saturating_sub(rates.final_lost_packets);
-        let percent = |lost: u64| match expected_delta {
-            0 => 0.0,
-            expected => lost.min(expected) as f64 * 100.0 / expected as f64,
-        };
-        rates.packet_loss_percent = percent(lost_delta);
-        rates.unrepaired_loss_percent = percent(unrepaired_delta);
+        // Only sequence advancement provides evidence for a new loss sample.
+        if expected_delta != 0 && let Some(at) = progress_at.filter(|at| *at > rates.sampled_at) {
+            let percent = |lost: u64| lost.min(expected_delta) as f64 * 100.0 / expected_delta as f64;
+            rates.loss = Some(LossSample {
+                at,
+                received: percent(lost_delta),
+                unrepaired: percent(unrepaired_delta),
+            });
+        }
         rates.sampled_at = now;
         rates.received_bytes = received_bytes;
         rates.expected_packets = expected_packets;

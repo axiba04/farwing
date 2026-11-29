@@ -254,7 +254,8 @@ fn network(ui: &mut Ui, s: &PerformanceSnapshot) {
     controls::metric_pair(
         ui,
         t.unrepaired_loss,
-        format!("{:.2}%", s.unrepaired_loss_percent),
+        s.unrepaired_loss_percent
+            .map_or_else(|| "—".into(), |loss| format!("{loss:.2}%")),
     );
     controls::metric_pair(
         ui,

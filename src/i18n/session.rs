@@ -509,10 +509,7 @@ pub(crate) struct Session {
     /// Number
     pub display_number: fn(i64) -> String,
     pub waiting_for_decoder: &'static str,
-    pub software_playback_busy: &'static str,
-    pub software_slot_create_failed: &'static str,
     /// Status
-    pub software_slot_failed: fn(&str) -> String,
     pub decoder_software: &'static str,
     /// Adapter name
     pub decoder_hardware: fn(&str) -> String,
@@ -540,6 +537,7 @@ pub(crate) struct Session {
     /// Codec, sample rate, channels
     pub audio_format_unsupported: fn(&str, u32, u16) -> String,
     pub audio_output_thread_failed: &'static str,
+    pub audio_output_com_failed: &'static str,
     /// Sample rate
     pub audio_output_rate_unsupported: fn(u32) -> String,
     pub audio_resample_stalled: &'static str,
@@ -578,7 +576,6 @@ pub(crate) struct Session {
     pub probe_passed: &'static str,
     pub probe_failed: &'static str,
     pub probe_unsupported: &'static str,
-    pub probe_busy: &'static str,
     pub probe_unchecked: &'static str,
     pub probe_no_adapter: &'static str,
     pub probe_dxva_enumeration: &'static str,
@@ -1128,9 +1125,6 @@ pub(crate) const ZH_CN: Session = Session {
     media_settings_save_failed: "保存编解码首选设置失败",
     display_number: |number| format!("显示器 {number}"),
     waiting_for_decoder: "等待可用解码器",
-    software_playback_busy: "已有一个软件解码窗口正在播放",
-    software_slot_create_failed: "无法创建软件解码窗口限制",
-    software_slot_failed: |status| format!("获取软件解码窗口名额失败：{status}"),
     decoder_software: "Farwing 软件解码",
     decoder_hardware: |adapter| format!("{adapter} · DXVA11 硬件解码"),
     decoder_note_recovered: "原候选不可用，已回退",
@@ -1151,6 +1145,7 @@ pub(crate) const ZH_CN: Session = Session {
         format!("不支持的音频格式：{codec} / {rate} Hz / {channels} 声道")
     },
     audio_output_thread_failed: "创建音频输出线程失败",
+    audio_output_com_failed: "无法初始化音频输出线程的 COM 环境",
     audio_output_rate_unsupported: |rate| format!("不支持输出采样率：{rate}"),
     audio_resample_stalled: "音频重采样未前进",
     audio_output_no_channels: "输出设备没有声道",
@@ -1180,7 +1175,6 @@ pub(crate) const ZH_CN: Session = Session {
     probe_passed: "通过",
     probe_failed: "失败",
     probe_unsupported: "未实现",
-    probe_busy: "资源占用",
     probe_unchecked: "未检查",
     probe_no_adapter: "无可用的硬件适配器",
     probe_dxva_enumeration: "DXVA11 枚举",
@@ -1754,9 +1748,6 @@ pub(crate) const EN: Session = Session {
     media_settings_save_failed: "Couldn't save the codec preferences",
     display_number: |number| format!("Display {number}"),
     waiting_for_decoder: "Waiting for a decoder",
-    software_playback_busy: "Another window is already playing with software decoding",
-    software_slot_create_failed: "Couldn't create the software decoding window limit",
-    software_slot_failed: |status| format!("Couldn't get a software decoding slot: {status}"),
     decoder_software: "Farwing software decoding",
     decoder_hardware: |adapter| format!("{adapter} · DXVA11 hardware decoding"),
     decoder_note_recovered: "Previous choice unavailable; fell back",
@@ -1779,6 +1770,7 @@ pub(crate) const EN: Session = Session {
         format!("Unsupported audio format: {codec} / {rate} Hz / {channels} channels")
     },
     audio_output_thread_failed: "Couldn't create the audio output thread",
+    audio_output_com_failed: "Couldn't initialize COM for the audio output thread",
     audio_output_rate_unsupported: |rate| format!("Unsupported output sample rate: {rate}"),
     audio_resample_stalled: "Audio resampling stalled",
     audio_output_no_channels: "The output device has no channels",
@@ -1808,7 +1800,6 @@ pub(crate) const EN: Session = Session {
     probe_passed: "Passed",
     probe_failed: "Failed",
     probe_unsupported: "Not implemented",
-    probe_busy: "In use",
     probe_unchecked: "Not checked",
     probe_no_adapter: "No hardware adapter available",
     probe_dxva_enumeration: "DXVA11 enumeration",

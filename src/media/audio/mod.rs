@@ -22,6 +22,8 @@ const RATE: u32 = 48_000;
 const BLOCK: usize = 480;
 const MAX_SAMPLES: usize = 5_760;
 const MAX_PACKET: usize = 65_535;
+const OUTPUT_FAILURE_LIMIT: u32 = 3;
+const OUTPUT_RECOVERY_TIME: Duration = Duration::from_secs(2);
 pub(crate) const MAX_VOLUME: u8 = 200;
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct AudioSettings {
@@ -33,7 +35,62 @@ pub(crate) struct AudioSettings {
 pub(crate) struct AudioSnapshot {
     pub device: String,
     pub error: Option<String>,
+    pub notice_error: Option<String>,
     pub receiving: bool,
+}
+
+#[derive(Default)]
+struct OutputStatus {
+    device: String,
+    error: Option<String>,
+    source_error: Option<String>,
+    notice_error: Option<String>,
+    notice_suppressed: bool,
+}
+
+impl OutputStatus {
+    fn failed(&mut self, message: String, persistent: bool) {
+        if persistent && !self.notice_suppressed && self.notice_error.is_none() {
+            self.notice_error = Some(message.clone());
+        }
+        self.error = Some(message);
+    }
+
+    fn recovered(&mut self) {
+        self.error = None;
+        self.notice_error = None;
+        self.notice_suppressed = false;
+    }
+
+    fn retrying(&mut self) {
+        self.notice_error = None;
+        self.notice_suppressed = true;
+    }
+}
+
+/// A callback from a retired stream can only fail its own stream.
+#[derive(Default)]
+struct OutputHealth {
+    error: OnceLock<String>,
+    first_callback: OnceLock<Instant>,
+    sustained: AtomicBool,
+}
+
+impl OutputHealth {
+    fn report(&self, shared: &Shared, message: String) {
+        if self.error.set(message).is_ok() {
+            shared.notify_output();
+        }
+    }
+
+    fn record_callback(&self, now: Instant) -> bool {
+        if self.sustained.load(Ordering::Acquire) || self.error.get().is_some() {
+            return false;
+        }
+        let first = self.first_callback.get_or_init(|| now);
+        now.saturating_duration_since(*first) >= OUTPUT_RECOVERY_TIME
+            && !self.sustained.swap(true, Ordering::AcqRel)
+    }
 }
 
 #[derive(Clone)]
@@ -78,8 +135,8 @@ struct Shared {
     selected_output: Mutex<Option<cpal::DeviceId>>,
     output_devices: Mutex<OutputDevices>,
     receiving: AtomicBool,
-    output_thread: OnceLock<std::thread::Thread>,
-    status: Mutex<(String, Option<String>)>,
+    output_thread: Mutex<Option<std::thread::Thread>>,
+    status: Mutex<OutputStatus>,
     output_samples: AtomicU64,
     concealed: AtomicU64,
     callbacks: AtomicU64,
@@ -90,8 +147,8 @@ struct Shared {
     preference_updates: tokio::sync::watch::Sender<Option<AudioSettings>>,
     /// Cinema mode: audio and video keep a playout buffer and stay in step.
     cinema: AtomicBool,
-    /// Streams to mix in besides the source, not yet taken by the engine.
-    added_voices: Mutex<Vec<Arc<mix::Voice>>>,
+    /// The voice mix survives replacement of the device renderer.
+    voices: Mutex<mix::Voices>,
 }
 
 /// Cinema-mode playout buffers. Video waits this long after its expected
@@ -109,7 +166,7 @@ const CINEMA_AUDIO_DELAY_MS: u32 = 100;
 
 impl Shared {
     fn notify_output(&self) {
-        if let Some(thread) = self.output_thread.get() {
+        if let Some(thread) = lock(&self.output_thread).as_ref() {
             thread.unpark();
         }
     }
@@ -197,8 +254,8 @@ impl AudioPlayback {
                 selected_output: Mutex::new(None),
                 output_devices: Mutex::new(OutputDevices::default()),
                 receiving: AtomicBool::new(false),
-                output_thread: OnceLock::new(),
-                status: Mutex::new((String::new(), None)),
+                output_thread: Mutex::new(None),
+                status: Mutex::new(OutputStatus::default()),
                 output_samples: AtomicU64::new(0),
                 concealed: AtomicU64::new(0),
                 callbacks: AtomicU64::new(0),
@@ -208,7 +265,7 @@ impl AudioPlayback {
                 output_level: StereoLevel::new(),
                 preference_updates: tokio::sync::watch::channel(None).0,
                 cinema: AtomicBool::new(false),
-                added_voices: Mutex::default(),
+                voices: Mutex::default(),
             }),
             worker: Mutex::new(None),
         }))
@@ -286,15 +343,29 @@ impl AudioPlayback {
         let shared = &self.0.shared;
         let status = lock(&shared.status);
         AudioSnapshot {
-            device: status.0.clone(),
-            error: status.1.clone(),
+            device: status.device.clone(),
+            error: status
+                .source_error
+                .as_ref()
+                .or(status.error.as_ref())
+                .cloned(),
+            notice_error: if status.notice_suppressed {
+                None
+            } else {
+                status
+                    .source_error
+                    .as_ref()
+                    .or(status.notice_error.as_ref())
+                    .cloned()
+            },
             receiving: shared.receiving.load(Ordering::Relaxed),
         }
     }
 
     pub fn retry(&self) {
-        let _ = self.start();
+        lock(&self.0.shared.status).retrying();
         self.0.shared.retry.store(true, Ordering::Release);
+        let _ = self.start();
         self.0.shared.notify_output();
     }
 
@@ -320,7 +391,9 @@ impl AudioPlayback {
         }
         *selected = device;
         drop(selected);
+        lock(&self.0.shared.status).retrying();
         self.0.shared.retry.store(true, Ordering::Release);
+        let _ = self.ensure_worker();
         self.0.shared.notify_output();
     }
 
@@ -330,10 +403,13 @@ impl AudioPlayback {
         shared.receiving.store(false, Ordering::Relaxed);
         shared.clear_levels();
         if !codec.eq_ignore_ascii_case("audio/opus") || rate != RATE || channels != 2 {
-            lock(&shared.status).1 = Some((crate::i18n::t().session.audio_format_unsupported)(codec, rate, channels));
+            lock(&shared.status).source_error = Some(
+                (crate::i18n::t().session.audio_format_unsupported)(codec, rate, channels),
+            );
             shared.notify_output();
             return None;
         }
+        lock(&shared.status).source_error = None;
         shared.notify_output();
         Some(generation)
     }
@@ -408,8 +484,8 @@ impl AudioPlayback {
     /// leaves the mix when ended.
     pub(crate) fn add_voice(&self) -> Result<Arc<mix::Voice>> {
         let voice = mix::Voice::new();
-        lock(&self.0.shared.added_voices).push(voice.clone());
         self.start()?;
+        lock(&self.0.shared.voices).add(voice.clone());
         // A playback of voices alone (a call) opens its output for them.
         if !self.0.shared.receiving.swap(true, Ordering::AcqRel) {
             self.0.shared.notify_output();
@@ -419,10 +495,16 @@ impl AudioPlayback {
 
     fn ensure_worker(&self) -> Result<()> {
         let mut worker = lock(&self.0.worker);
+        if worker.as_ref().is_some_and(JoinHandle::is_finished)
+            && worker.take().unwrap().join().is_err()
+        {
+            tracing::warn!("audio output worker panicked");
+        }
         if worker.is_some() || self.0.shared.stopped.load(Ordering::Acquire) {
             return Ok(());
         }
         let shared = Arc::clone(&self.0.shared);
+        shared.started.store(true, Ordering::Release);
         let thread = std::thread::Builder::new()
             .name("audio-output".into())
             .spawn(move || output_worker(shared))
@@ -430,11 +512,11 @@ impl AudioPlayback {
         match thread {
             Ok(thread) => *worker = Some(thread),
             Err(error) => {
-                lock(&self.0.shared.status).1 = Some(error.to_string());
+                self.0.shared.started.store(false, Ordering::Release);
+                lock(&self.0.shared.status).failed(format!("{error:#}"), true);
                 return Err(error);
             }
         }
-        self.0.shared.started.store(true, Ordering::Release);
         Ok(())
     }
 
@@ -473,7 +555,6 @@ struct Engine {
     stats: neteq::Statistics,
     blocks: u64,
     started: bool,
-    voices: mix::Voices,
 }
 
 impl Engine {
@@ -487,7 +568,6 @@ impl Engine {
             stats: neteq::Statistics::default(),
             blocks: 0,
             started: false,
-            voices: mix::Voices::default(),
         })
     }
 
@@ -507,11 +587,9 @@ impl Engine {
 
     fn block(&mut self, output: &mut [f32; BLOCK * 2]) -> Result<()> {
         self.source_block(output)?;
-        for voice in lock(&self.shared.added_voices).drain(..) {
-            self.voices.add(voice);
-        }
-        if !self.voices.is_empty() {
-            self.voices.mix_into(output)?;
+        let mut voices = lock(&self.shared.voices);
+        if !voices.is_empty() {
+            voices.mix_into(output)?;
             for sample in output.iter_mut() {
                 *sample = mix::limit(*sample);
             }
@@ -673,13 +751,13 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     shared: Arc<Shared>,
-    failed: Arc<AtomicBool>,
+    health: Arc<OutputHealth>,
 ) -> Result<cpal::Stream> {
     let channels = config.channels as usize;
     ensure!(channels > 0, "{}", crate::i18n::t().session.audio_output_no_channels);
     let mut renderer = Renderer::new(Arc::clone(&shared), config.sample_rate)?;
     let errors = Arc::clone(&shared);
-    let decode_failed = Arc::clone(&failed);
+    let playback_health = Arc::clone(&health);
     let stream = device
         .build_output_stream(
             *config,
@@ -697,12 +775,12 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                 let mut peaks = [0.0_f32; 2];
                 let mut input_peaks = [0.0_f32; 2];
                 for frame in output.chunks_mut(channels) {
-                    let pair = if decode_failed.load(Ordering::Acquire) {
+                    let pair = if playback_health.error.get().is_some() {
                         [0.0; 2]
                     } else {
-                        renderer.next().unwrap_or_else(|_| {
-                            decode_failed.store(true, Ordering::Release);
-                            shared.notify_output();
+                        renderer.next().unwrap_or_else(|error| {
+                            let message = crate::i18n::t().session.audio_processing_failed;
+                            playback_health.report(&shared, format!("{message}: {error:#}"));
                             [0.0; 2]
                         })
                     };
@@ -728,13 +806,14 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                 }
                 shared.input_level.record(input_peaks);
                 shared.output_level.record(peaks);
+                if !output.is_empty() && playback_health.record_callback(Instant::now()) {
+                    shared.notify_output();
+                }
             },
             move |error| {
-                // Only an actual endpoint/stream error triggers rebuild; video is unaffected.
-                lock(&errors.status).1 = Some((crate::i18n::t().session.audio_output_interrupted)(&error.to_string()));
-                errors.clear_levels();
-                failed.store(true, Ordering::Release);
-                errors.notify_output();
+                let message =
+                    (crate::i18n::t().session.audio_output_interrupted)(&error.to_string());
+                health.report(&errors, message);
             },
             None,
         )
@@ -746,7 +825,7 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
 fn open_output(
     device: &cpal::Device,
     shared: Arc<Shared>,
-    failed: Arc<AtomicBool>,
+    failed: Arc<OutputHealth>,
 ) -> Result<cpal::Stream> {
     let config = device
         .default_output_config()
@@ -764,19 +843,58 @@ fn open_output(
     }
 }
 
+fn resolve_output_device(
+    host: &cpal::Host,
+    selection: Option<&cpal::DeviceId>,
+) -> Option<cpal::Device> {
+    let id = match selection {
+        Some(id) => id.clone(),
+        None => host.default_output_device()?.id().ok()?,
+    };
+    // The worker follows default-device changes. Open the concrete WASAPI
+    // endpoint so CPAL's virtual default stream does not also manage routing.
+    host.device_by_id(&id).filter(DeviceTrait::supports_output)
+}
+
+struct OutputThread<'a> {
+    shared: &'a Shared,
+    com_initialized: bool,
+}
+
+impl Drop for OutputThread<'_> {
+    fn drop(&mut self) {
+        if self.com_initialized {
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
+        *lock(&self.shared.output_thread) = None;
+        self.shared.started.store(false, Ordering::Release);
+    }
+}
+
 fn output_worker(shared: Arc<Shared>) {
-    // CPAL's WASAPI default-device monitor delivers StreamInvalidated /
-    // DeviceNotAvailable to the error callback. Wake this owner immediately;
-    // the periodic check is only a fallback while no stream can report events.
-    let _ = shared.output_thread.set(std::thread::current());
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+    *lock(&shared.output_thread) = Some(std::thread::current());
+    let mut thread = OutputThread {
+        shared: &shared,
+        com_initialized: false,
+    };
+    if let Err(error) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok() {
+        let message = format!("{}: {error}", crate::i18n::t().session.audio_output_com_failed);
+        tracing::warn!(error = %message, "audio output COM initialization failed");
+        lock(&shared.status).failed(message, true);
+        return;
+    }
+    thread.com_initialized = true;
     let host = cpal::default_host();
-    let failed = Arc::new(AtomicBool::new(false));
-    let mut stream = None;
+    let mut stream: Option<(cpal::Stream, Arc<OutputHealth>)> = None;
     let mut current_id = None;
     let mut current_selection = None;
     let mut current_generation = 0;
-    let mut failures = 0;
+    let mut failures = 0_u32;
+    let mut confirmed = false;
     let mut next_check = Instant::now();
+    let mut next_retry = next_check;
     while !shared.stopped.load(Ordering::Acquire) {
         while let Some((generation, event)) = shared.audit.pop() {
             if generation != shared.generation.load(Ordering::Acquire) {
@@ -801,12 +919,29 @@ fn output_worker(shared: Arc<Shared>) {
         let retry = shared.retry.swap(false, Ordering::AcqRel);
         let refresh = shared.refresh_devices.swap(false, Ordering::AcqRel);
         let generation = shared.generation.load(Ordering::Acquire);
-        if next_check <= Instant::now()
+        let now = Instant::now();
+        let stream_error = stream
+            .as_ref()
+            .and_then(|(_, health)| health.error.get())
+            .cloned();
+        if !retry
+            && !confirmed
+            && stream_error.is_none()
+            && stream
+                .as_ref()
+                .is_some_and(|(_, health)| health.sustained.load(Ordering::Acquire))
+        {
+            confirmed = true;
+            failures = 0;
+            lock(&shared.status).recovered();
+        }
+        let receiving = shared.receiving.load(Ordering::Acquire);
+        if next_check <= now
             || retry
             || refresh
-            || failed.load(Ordering::Acquire)
+            || stream_error.is_some()
             || generation != current_generation
-            || (stream.is_none() && failures == 0 && shared.receiving.load(Ordering::Acquire))
+            || (stream.is_none() && receiving && now >= next_retry)
         {
             let available = host.output_devices().map(|devices| {
                 devices
@@ -831,35 +966,39 @@ fn output_worker(shared: Arc<Shared>) {
                 },
             };
             let selection = lock(&shared.selected_output).clone();
-            let device = match &selection {
-                Some(id) => host.device_by_id(id).filter(DeviceTrait::supports_output),
-                None => host.default_output_device(),
-            };
+            let device = resolve_output_device(&host, selection.as_ref());
             let id = device.as_ref().and_then(|device| device.id().ok());
-            if id != current_id
+            let changed = id != current_id
                 || selection != current_selection
                 || retry
-                || generation != current_generation
-            {
+                || generation != current_generation;
+            if changed {
                 failures = 0;
+                next_retry = now;
                 stream = None;
                 shared.clear_levels();
                 current_id = id;
                 current_selection = selection.clone();
                 current_generation = generation;
-                *lock(&shared.status) = (String::new(), None);
+                lock(&shared.status).device.clear();
             }
-            if failed.swap(false, Ordering::AcqRel) {
+            if let Some(error) = stream_error {
                 stream = None;
                 shared.clear_levels();
-                failures += 1;
-                lock(&shared.status)
-                    .1
-                    .get_or_insert_with(|| crate::i18n::t().session.audio_processing_failed.into());
+                if !changed {
+                    failures = failures.saturating_add(1);
+                }
+                let persistent = failures >= OUTPUT_FAILURE_LIMIT;
+                tracing::warn!(%error, endpoint = ?current_id, failures, "audio output interrupted; recovering");
+                lock(&shared.status).failed(error, persistent);
+                if persistent {
+                    next_retry = Instant::now() + Duration::from_secs(5);
+                }
             }
-            if stream.is_none() && failures < 3 && shared.receiving.load(Ordering::Acquire) {
+            if stream.is_none() && receiving && Instant::now() >= next_retry {
                 // Old audio collected while no output was available must not be replayed.
                 while shared.packets.pop().is_some() {}
+                let health = Arc::new(OutputHealth::default());
                 match device.as_ref().map_or_else(
                     || {
                         Err(anyhow!(
@@ -871,26 +1010,28 @@ fn output_worker(shared: Arc<Shared>) {
                             }
                         ))
                     },
-                    |device| open_output(device, Arc::clone(&shared), Arc::clone(&failed)),
+                    |device| open_output(device, Arc::clone(&shared), Arc::clone(&health)),
                 ) {
                     Ok(output) => {
-                        // Recovery succeeded. A later stream interruption is a
-                        // new incident, not another failure of this attempt.
-                        // Every restart event is handled; the three-attempt
-                        // limit is local to device reselection.
-                        failures = 0;
-                        stream = Some(output);
+                        stream = Some((output, health));
+                        confirmed = false;
                         let name = device
                             .as_ref()
                             .and_then(|device| device.description().ok())
                             .map(|description| description.name().to_owned())
                             .unwrap_or_default();
-                        *lock(&shared.status) = (name.clone(), None);
+                        lock(&shared.status).device = name.clone();
                         tracing::info!(device = %name, "native Opus audio output started");
                     }
                     Err(error) => {
-                        lock(&shared.status).1 = Some(error.to_string());
-                        failures += 1;
+                        failures = failures.saturating_add(1);
+                        let persistent = failures >= OUTPUT_FAILURE_LIMIT;
+                        let message = format!("{error:#}");
+                        tracing::warn!(error = %message, endpoint = ?current_id, failures,
+                            callback_error = ?health.error.get(), "audio output initialization failed");
+                        lock(&shared.status).failed(message, persistent);
+                        next_retry = Instant::now()
+                            + Duration::from_secs(if persistent { 5 } else { 1 });
                     }
                 }
             }

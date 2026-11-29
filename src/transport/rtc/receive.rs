@@ -496,6 +496,7 @@ impl VideoReceive {
         self.nack_requester = NackRequester::new();
         self.nack_requester.final_lost_packets = unrepaired;
         self.arrivals = ArrivalCounter::default();
+        self.performance.reset_receive_loss();
         self.fec_receiver = self.rsfec_config.map(|c| {
             RsFecReceiver::new(self.track.ssrc(), c.max_k, self.mutable_extensions.clone())
         });
@@ -642,10 +643,10 @@ impl VideoReceive {
         }
         let sequence_number = media.packet.header.sequence_number;
         if !recovered {
-            self.performance
-                .record_video_rtp_arrival(media.packet.header.timestamp);
-            self.performance
-                .record_primary_arrival(self.arrivals.expected_by(sequence_number));
+            self.performance.record_video_rtp_arrival(
+                media.packet.header.timestamp,
+                self.arrivals.expected_by(sequence_number),
+            );
         }
         let payload_type = media.packet.header.payload_type;
         // A padded RTP datagram is not necessarily an empty packet:

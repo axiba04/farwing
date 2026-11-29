@@ -430,23 +430,20 @@ pub(super) struct ArrivalCounter {
 
 impl ArrivalCounter {
     /// Packets newly expected once `sequence_number` arrived: the advance of
-    /// the newest sequence number, nothing for a late or repeated one.
-    pub(super) fn expected_by(&mut self, sequence_number: u16) -> u64 {
+    /// the newest sequence number, zero for a late or repeated one.
+    /// A new sequence baseline counts as one arrival without measuring loss.
+    pub(super) fn expected_by(&mut self, sequence_number: u16) -> Option<u64> {
         let Some(newest) = self.newest else {
             self.newest = Some(sequence_number);
-            return 1;
+            return None;
         };
         if !sequence_ahead_of(sequence_number, newest) {
-            return 0;
+            return Some(0);
         }
         self.newest = Some(sequence_number);
         let advance = sequence_number.wrapping_sub(newest);
         // A jump this far is a new sequence, not that much loss.
-        if advance >= RTP_MAX_PACKET_AGE {
-            1
-        } else {
-            u64::from(advance)
-        }
+        (advance < RTP_MAX_PACKET_AGE).then_some(u64::from(advance))
     }
 }
 
@@ -538,14 +535,14 @@ mod tests {
     #[test]
     fn arrivals_count_the_sequence_advance() {
         let mut counter = ArrivalCounter::default();
-        assert_eq!(counter.expected_by(65_534), 1);
-        assert_eq!(counter.expected_by(65_535), 1);
+        assert_eq!(counter.expected_by(65_534), None);
+        assert_eq!(counter.expected_by(65_535), Some(1));
         // 0 and 1 lost across the wrap.
-        assert_eq!(counter.expected_by(2), 3);
+        assert_eq!(counter.expected_by(2), Some(3));
         // A late 1 and a repeated 2 add nothing.
-        assert_eq!(counter.expected_by(1), 0);
-        assert_eq!(counter.expected_by(2), 0);
-        assert_eq!(counter.expected_by(3 + RTP_MAX_PACKET_AGE), 1);
+        assert_eq!(counter.expected_by(1), Some(0));
+        assert_eq!(counter.expected_by(2), Some(0));
+        assert_eq!(counter.expected_by(3 + RTP_MAX_PACKET_AGE), None);
     }
 
     #[test]

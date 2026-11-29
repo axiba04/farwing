@@ -19,7 +19,6 @@ fn session_codec(codec: VideoCodec) -> farwing_protocol::session::Codec {
 use crate::transport::rtc::EncodedVideoFrame;
 
 pub(crate) mod diagnostics;
-pub(crate) mod software_slot;
 
 use crate::platform::surface as windows_surface;
 
@@ -58,7 +57,6 @@ pub(crate) struct NativeVideoDecoder {
     candidate: DecoderCandidate,
     label: String,
 
-    software_slot: Option<std::rc::Rc<software_slot::SoftwareSlot>>,
 }
 
 /// Local implementation choices, never serialized as invented decoder IDs.
@@ -159,7 +157,6 @@ impl NativeVideoDecoder {
                 frame_rate,
                 extra_data.clone(),
                 surface_writer.clone(),
-                None,
             ) {
                 Ok(mut decoder) => {
                     decoder.describe_selection(preference, last_error.is_some());
@@ -174,7 +171,6 @@ impl NativeVideoDecoder {
         Err(last_error.unwrap_or_else(|| DecodeError::NoBackend.into()))
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn open_candidate(
         candidate: DecoderCandidate,
         codec: VideoCodec,
@@ -183,7 +179,6 @@ impl NativeVideoDecoder {
         frame_rate: u32,
         extra_data: Bytes,
         surface_writer: Option<windows_surface::D3D11SurfaceWriter>,
-        software_slot: Option<std::rc::Rc<software_slot::SoftwareSlot>>,
     ) -> Result<Self> {
         if width == 0 || height == 0 || frame_rate == 0 {
             return Err(DecodeError::InvalidInput.into());
@@ -226,8 +221,6 @@ impl NativeVideoDecoder {
                 {
                     return Err(DecodeError::Unsupported.into());
                 }
-                let software_slot =
-                    Some(software_slot.map_or_else(software_slot::SoftwareSlot::acquire, Ok)?);
                 let config = decoder_config(
                     codec,
                     width,
@@ -244,8 +237,6 @@ impl NativeVideoDecoder {
                     writer,
                     candidate,
                     label: crate::i18n::t().session.decoder_software.to_owned(),
-
-                    software_slot,
                 })
             }
         }
@@ -282,11 +273,7 @@ impl NativeVideoDecoder {
     }
 
     pub(crate) fn is_software(&self) -> bool {
-        self.software_slot.is_some()
-    }
-
-    pub(crate) fn software_slot(&self) -> Option<std::rc::Rc<software_slot::SoftwareSlot>> {
-        self.software_slot.clone()
+        self.candidate == DecoderCandidate::Software
     }
 
     pub(crate) fn surface_writer(&self) -> Option<windows_surface::D3D11SurfaceWriter> {
@@ -327,7 +314,6 @@ impl NativeVideoDecoder {
                     .and_then(|items| items.into_iter().find(|a| a.luid == adapter))
                     .map_or_else(|| platform_label().into(), |a| a.name)
             ),
-            software_slot: None,
         })
     }
 
@@ -534,6 +520,7 @@ fn probe_hardware_decoders() -> Vec<(VideoCodec, Decoder)> {
 }
 
 fn probe_software_av1() -> Vec<Decoder> {
+    let (width, height) = PROBE_SIZES[0];
     let mut capabilities = Vec::new();
     if let Ok(writer) = windows_surface::D3D11SurfaceWriter::new() {
         for chroma in [1, 3] {
@@ -543,8 +530,8 @@ fn probe_software_av1() -> Vec<Decoder> {
                         codec: farwing_protocol::session::Codec::Av1,
                         chroma444: chroma == 3,
                         bit10: depth == 10,
-                        width: 1920,
-                        height: 1080,
+                        width,
+                        height,
                         hardware: false,
                         av1_visible_size: true,
                     });
@@ -575,15 +562,15 @@ pub(crate) fn detect_native_decoder_support(
                 );
             }
             if profile.decoder.mode.software() && profile.codec.accepts(VideoCodec::H264) {
-                // This is the advertised software ceiling, not
-                // an arbitrary decoder rejection of a larger hardware-fallback AU.
+                // Advertise the highest supported quality tier. Playback speed is CPU-dependent.
+                let (width, height) = PROBE_SIZES[0];
                 for chroma444 in [false, true] {
                     capabilities.push(Decoder {
                         codec: farwing_protocol::session::Codec::H264,
                         chroma444,
                         bit10: false,
-                        width: 1920,
-                        height: 1080,
+                        width,
+                        height,
                         hardware: false,
                         av1_visible_size: true,
                     });

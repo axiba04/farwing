@@ -1,5 +1,4 @@
 //! Exhaustive current-backend checks. No automatic candidate or adapter fallback.
-use super::software_slot::SoftwareSlot;
 use crate::media::decode_api::{DecoderMode, DecoderNotification, VideoDecoderConfig};
 use crate::media::{LocalDisplayInfo, VideoCodec};
 use crate::platform::{
@@ -111,7 +110,6 @@ pub(crate) enum Status {
     Passed,
     Failed,
     Unsupported,
-    Busy,
     Unchecked,
 }
 impl Status {
@@ -121,7 +119,6 @@ impl Status {
             Self::Passed => crate::i18n::t().session.probe_passed,
             Self::Failed => crate::i18n::t().session.probe_failed,
             Self::Unsupported => crate::i18n::t().session.probe_unsupported,
-            Self::Busy => crate::i18n::t().session.probe_busy,
             Self::Unchecked => crate::i18n::t().session.probe_unchecked,
         }
     }
@@ -257,14 +254,7 @@ pub(crate) fn run(
                                 .push_str(crate::i18n::t().session.probe_output_verified);
                         }
                         Err(error) => {
-                            cell.status = if error
-                                .downcast_ref::<super::software_slot::SoftwarePlaybackBusy>()
-                                .is_some()
-                            {
-                                Status::Busy
-                            } else {
-                                Status::Failed
-                            };
+                            cell.status = Status::Failed;
                             cell.detail.push_str(&format!("{error:#}"));
                         }
                     }
@@ -352,11 +342,6 @@ fn decode_sample(
         "{}",
         crate::i18n::t().session.probe_sample_size_mismatch
     );
-    let _slot = if writer.is_none() {
-        Some(SoftwareSlot::acquire()?)
-    } else {
-        None
-    };
     let (w, h) = (signature.visible_width, signature.visible_height);
     let points = [
         (w / 8, h / 8),
