@@ -7,6 +7,7 @@ use crate::error::ApiError;
 use crate::http::auth::link_auth_valid;
 use crate::http::{App, ClientIp};
 use crate::hub::{Admission, ConnHandle, Flow, LinkAuth, Outbound};
+use crate::outbound;
 use crate::ratelimit::TokenBucket;
 use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
@@ -17,7 +18,6 @@ use farwing_protocol::{ErrorBody, ErrorCode, headers};
 use futures_util::{SinkExt, StreamExt};
 use std::net::IpAddr;
 use std::time::Duration;
-use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::Instant;
 
 enum Start {
@@ -125,7 +125,7 @@ async fn run(app: App, socket: WebSocket, start: Start, ip: IpAddr) {
         }
         other => other,
     };
-    let (tx, mut rx) = unbounded_channel::<Outbound>();
+    let (tx, mut rx, overflow) = outbound::channel();
     let conn_id = new_uuid();
     let conn = ConnHandle {
         conn_id: conn_id.clone(),
@@ -148,12 +148,8 @@ async fn run(app: App, socket: WebSocket, start: Start, ip: IpAddr) {
         // Attach failed; deliver the queued close frame.
         while let Ok(out) = rx.try_recv() {
             if let Outbound::Close(code, why) = out {
-                let _ = sink
-                    .send(Message::Close(Some(CloseFrame {
-                        code,
-                        reason: why.into(),
-                    })))
-                    .await;
+                let frame = Message::Close(Some(CloseFrame { code, reason: why.into() }));
+                let _ = tokio::time::timeout(Duration::from_secs(1), overflow.send(&mut sink, frame)).await;
                 break;
             }
         }
@@ -174,9 +170,10 @@ async fn run(app: App, socket: WebSocket, start: Start, ip: IpAddr) {
     loop {
         tokio::select! {
             biased;
+            _ = overflow.wait() => break,
             out = rx.recv() => match out {
                 Some(Outbound::Text(text)) => {
-                    if sink.send(Message::Text(text.into())).await.is_err() {
+                    if !overflow.send(&mut sink, Message::Text(text.into())).await {
                         break;
                     }
                 }
@@ -197,7 +194,7 @@ async fn run(app: App, socket: WebSocket, start: Start, ip: IpAddr) {
                         }
                         if text.len() > max_frame {
                             let env = Envelope::error(None, ErrorBody::new(ErrorCode::PayloadTooLarge, "frame too large"));
-                            if sink.send(Message::Text(env.encode().into())).await.is_err() {
+                            if !overflow.send(&mut sink, Message::Text(env.encode().into())).await {
                                 break;
                             }
                             continue;
@@ -217,7 +214,7 @@ async fn run(app: App, socket: WebSocket, start: Start, ip: IpAddr) {
             },
             _ = ticker.tick() => {
                 let ping = Envelope::new(types::PING, Ping { t: db::now_ms() });
-                if sink.send(Message::Text(ping.encode().into())).await.is_err() {
+                if !overflow.send(&mut sink, Message::Text(ping.encode().into())).await {
                     break;
                 }
             },
@@ -228,23 +225,21 @@ async fn run(app: App, socket: WebSocket, start: Start, ip: IpAddr) {
         }
     }
     if let Some((code, why)) = close_with {
-        let _ = sink
-            .send(Message::Close(Some(CloseFrame {
-                code,
-                reason: why.into(),
-            })))
-            .await;
-        // Complete the closing handshake: read (and discard) until the peer's
-        // close frame so unread data does not turn the close into a reset.
-        let _ = tokio::time::timeout(Duration::from_secs(2), async {
-            while let Some(Ok(msg)) = stream.next().await {
-                if matches!(msg, Message::Close(_)) {
-                    break;
+        let frame = Message::Close(Some(CloseFrame { code, reason: why.into() }));
+        if let Ok(true) =
+            tokio::time::timeout(Duration::from_secs(1), overflow.send(&mut sink, frame)).await
+        {
+            // Read the peer's close frame so unread data does not turn the close into a reset.
+            let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                while let Some(Ok(msg)) = stream.next().await {
+                    if matches!(msg, Message::Close(_)) {
+                        break;
+                    }
                 }
-            }
-        })
-        .await;
-        let _ = tokio::time::timeout(Duration::from_secs(1), sink.close()).await;
+            })
+            .await;
+            let _ = tokio::time::timeout(Duration::from_secs(1), sink.close()).await;
+        }
     }
     hub.connection_closed(&link_id, &conn_id);
 }

@@ -287,9 +287,9 @@ sudo -u farwing farwing-server --data-dir /var/lib/farwing-server setup-code   #
 
 ## 备份
 
-需要备份的内容都在数据目录：`farwing.db`（设置、账号、设备公钥与资料、令牌哈希、好友关系与授权、协助收藏）、`wallpapers/`、`tls/`（自签名与上传的证书；自签证书丢失后客户端需重新固定指纹）、`acme/`。
+需要备份的内容都在数据目录：`farwing.db`（设置、账号、设备公钥与资料、令牌哈希、好友关系与授权、协助收藏）、`wallpapers/`、`chat/`（聊天媒体）、`tls/`（自签名与上传的证书；自签证书丢失后客户端需重新固定指纹）、`acme/`。
 
-- 在线备份（推荐）：`sqlite3 /var/lib/farwing-server/farwing.db ".backup '/backup/farwing.db'"`，再复制 `wallpapers/`、`tls/` 与 `acme/`。
+- 在线备份（推荐）：`sqlite3 /var/lib/farwing-server/farwing.db ".backup '/backup/farwing.db'"`，再复制 `wallpapers/`、`chat/`、`tls/` 与 `acme/`。
 - 离线备份：停止服务后复制整个数据目录（WAL 模式下若服务未停止，必须同时复制 `farwing.db-wal`，因此更推荐上面的在线方式）。
 - 只备份设置：网页端“服务器设置 → 备份”导出（或 `GET /api/v2/admin/settings/export`）。
 
@@ -299,7 +299,7 @@ sudo -u farwing farwing-server --data-dir /var/lib/farwing-server setup-code   #
 
 1. 备份（见上）。
 2. 停止服务，替换二进制（或重新构建镜像），启动服务。
-3. 数据库结构版本记录在 `meta` 表（当前为 5）。服务端只打开当前结构版本的数据库，**没有迁移**：其他版本的数据库（更旧或更新）一律拒绝启动并提示 `no migration: move the file aside to start with an empty database`，此时把旧文件移走后重新启动即得到空数据库（需重新创建账号，客户端重新登录）；新数据库直接按当前结构创建。回退版本时请使用升级前的备份。
+3. 数据库结构版本记录在 `meta` 表（当前为 8）。服务端只打开当前结构版本的数据库，**没有迁移**：其他版本的数据库（更旧或更新）一律拒绝启动并提示 `no migration: move the file aside to start with an empty database`，此时把旧文件移走后重新启动即得到空数据库（需重新创建账号，客户端重新登录）；新数据库直接按当前结构创建。回退版本时请使用升级前的备份。
 4. 会话与实时连接状态只在内存中：重启会结束所有会话（`server_shutdown`），客户端按协议重连（恢复令牌在重启后失效，客户端重新获取入场券）；账号登录与设备身份不受影响。
 
 **旧版本**：Farwing 尚未发布，不提供与旧版本的兼容（以后需要时另行设计）。客户端与服务端须使用同一版本；旧数据库按上面第 3 条处理。

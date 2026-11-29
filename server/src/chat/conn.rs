@@ -7,6 +7,7 @@ use super::{push, store};
 use crate::db;
 use crate::hub::Outbound;
 use crate::http::App;
+use crate::outbound;
 use crate::ratelimit::TokenBucket;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use farwing_protocol::chat::{self, HelloBody, IdleBody, Id, Presence, Typing, perm, types};
@@ -15,14 +16,13 @@ use farwing_protocol::{ErrorBody, ErrorCode};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::time::Duration;
-use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::Instant;
 
 pub async fn run(app: App, socket: WebSocket, device: String, auth: crate::hub::LinkAuth) {
     let Some(user) = auth.user_id().map(str::to_owned) else {
         return;
     };
-    let (tx, mut rx) = unbounded_channel::<Outbound>();
+    let (tx, mut rx, overflow) = outbound::channel();
     let conn_id = crate::crypto::new_uuid();
     app.chat.hub.attach(&device, &auth, &conn_id, tx);
     let (mut sink, mut stream) = socket.split();
@@ -39,7 +39,7 @@ pub async fn run(app: App, socket: WebSocket, device: String, auth: crate::hub::
             probe_nodes: Vec::new(),
         },
     );
-    if sink.send(Message::Text(hello.encode().into())).await.is_err() {
+    if !overflow.send(&mut sink, Message::Text(hello.encode().into())).await {
         app.chat.hub.detach(&device, &conn_id);
         return;
     }
@@ -56,9 +56,10 @@ pub async fn run(app: App, socket: WebSocket, device: String, auth: crate::hub::
     loop {
         tokio::select! {
             biased;
+            _ = overflow.wait() => break,
             out = rx.recv() => match out {
                 Some(Outbound::Text(text)) => {
-                    if sink.send(Message::Text(text.into())).await.is_err() {
+                    if !overflow.send(&mut sink, Message::Text(text.into())).await {
                         break;
                     }
                 }
@@ -93,7 +94,7 @@ pub async fn run(app: App, socket: WebSocket, device: String, auth: crate::hub::
                             }
                         };
                         if let Some(reply) = frame(&app, &device, &user, &conn_id, &mut ready, env).await
-                            && sink.send(Message::Text(reply.encode().into())).await.is_err()
+                            && !overflow.send(&mut sink, Message::Text(reply.encode().into())).await
                         {
                             break;
                         }
@@ -108,7 +109,7 @@ pub async fn run(app: App, socket: WebSocket, device: String, auth: crate::hub::
             },
             _ = ticker.tick() => {
                 let ping = Envelope::new(rt::PING, Ping { t: db::now_ms() });
-                if sink.send(Message::Text(ping.encode().into())).await.is_err() {
+                if !overflow.send(&mut sink, Message::Text(ping.encode().into())).await {
                     break;
                 }
             },
@@ -119,14 +120,14 @@ pub async fn run(app: App, socket: WebSocket, device: String, auth: crate::hub::
         }
     }
     if let Some((code, why)) = close_with {
-        let _ = sink
-            .send(Message::Close(Some(CloseFrame {
-                code,
-                reason: why.into(),
-            })))
-            .await;
-        let _ = tokio::time::timeout(Duration::from_secs(1), sink.close()).await;
+        let frame = Message::Close(Some(CloseFrame { code, reason: why.into() }));
+        if let Ok(true) =
+            tokio::time::timeout(Duration::from_secs(1), overflow.send(&mut sink, frame)).await
+        {
+            let _ = tokio::time::timeout(Duration::from_secs(1), sink.close()).await;
+        }
     }
+    drop((sink, stream, rx));
     if app.chat.hub.detach(&device, &conn_id).is_some() {
         tracing::info!(device_id = %device, "chat disconnected");
         app.chat.voice.chat_connection(&device, false);

@@ -12,6 +12,7 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
     entries.sort();
     for path in entries {
+        println!("cargo:rerun-if-changed={}", path.display());
         if path.is_dir() {
             files(&path, out);
         } else {

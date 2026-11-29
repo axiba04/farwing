@@ -17,6 +17,7 @@ pub mod forwarding;
 pub mod http;
 pub mod hub;
 pub mod notify;
+pub mod outbound;
 pub mod ice;
 pub mod ratelimit;
 pub mod records;

@@ -12,7 +12,7 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use farwing_protocol::{ErrorCode, headers};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::net::IpAddr;
@@ -317,10 +317,10 @@ pub async fn connect(
 }
 
 async fn run(app: App, socket: WebSocket, id: String, ip: IpAddr, joined: bool) {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ToNode>();
+    let (tx, mut rx, overflow) = crate::outbound::channel();
     let conn_id = crate::crypto::new_uuid();
     if joined {
-        let _ = tx.send(ToNode::Joined {
+        tx.try_send(ToNode::Joined {
             node_id: id.clone(),
         });
     }
@@ -342,16 +342,19 @@ async fn run(app: App, socket: WebSocket, id: String, ip: IpAddr, joined: bool) 
     touched.tick().await;
     loop {
         tokio::select! {
+            _ = overflow.wait() => break,
             out = rx.recv() => match out {
                 Some(message) => {
                     let text = serde_json::to_string(&message).expect("serializable");
-                    if sink.send(Message::Text(text.into())).await.is_err() {
+                    if !overflow.send(&mut sink, Message::Text(text.into())).await {
                         break;
                     }
                 }
                 // Removed, or replaced by a newer connection.
                 None => {
-                    let _ = sink.send(Message::Close(None)).await;
+                    let _ = tokio::time::timeout(
+                        Duration::from_secs(1), overflow.send(&mut sink, Message::Close(None))
+                    ).await;
                     break;
                 }
             },
@@ -370,6 +373,7 @@ async fn run(app: App, socket: WebSocket, id: String, ip: IpAddr, joined: bool) 
             _ = touched.tick() => touch(&app, &id).await,
         }
     }
+    drop((sink, stream, rx));
     app.edges.detach(&id, &conn_id);
     app.egress.ledger.forget_node(&id);
     touch(&app, &id).await;

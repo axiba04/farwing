@@ -1,7 +1,7 @@
 //! Realtime state: presence links, controller links, sessions (several
 //! participants per host), tickets and resume tokens. All state lives behind
 //! one mutex; nothing awaits while it is held. Frames are queued to
-//! per-connection unbounded channels.
+//! bounded per-connection queues.
 //!
 //! A controller session is signalled either on its own controller link
 //! (session ticket) or on the presence link of the controller's device,
@@ -10,6 +10,7 @@
 use crate::crypto::{new_token, new_uuid, token_hash};
 use crate::db::{self, now_s};
 use crate::ice::IceProvider;
+use crate::outbound::Outbox;
 use farwing_protocol::api::{Participant, Purpose, Relation};
 use farwing_protocol::ids;
 use farwing_protocol::realtime::{
@@ -27,7 +28,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// Frame queued to a connection task.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Outbound {
     Text(String),
     Close(u16, String),
@@ -37,16 +38,16 @@ pub enum Outbound {
 #[derive(Clone, Debug)]
 pub struct ConnHandle {
     pub conn_id: String,
-    pub tx: UnboundedSender<Outbound>,
+    pub(crate) tx: Outbox<Outbound>,
     pub ip: IpAddr,
 }
 
 impl ConnHandle {
     fn send(&self, env: &Envelope) {
-        let _ = self.tx.send(Outbound::Text(env.encode()));
+        let _ = self.tx.try_send(Outbound::Text(env.encode()));
     }
     fn close(&self, code: u16, why: &str) {
-        let _ = self.tx.send(Outbound::Close(code, why.to_owned()));
+        let _ = self.tx.try_send(Outbound::Close(code, why.to_owned()));
     }
 }
 

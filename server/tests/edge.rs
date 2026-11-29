@@ -190,7 +190,7 @@ async fn devices_report_round_trips_and_get_the_nearest_nodes() {
         ids.push(r.ok()["node"]["id"].as_str().unwrap().to_owned());
     }
     for (i, id) in ids.iter().enumerate() {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, rx, _overflow) = farwing_server::outbound::channel();
         std::mem::forget(rx);
         hub.attach(id, "c", format!("203.0.113.{}", i + 1).parse().unwrap(), tx);
         hub.report(

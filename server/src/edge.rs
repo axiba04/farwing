@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, oneshot};
+use crate::outbound::Outbox;
+use tokio::sync::oneshot;
 
 /// A node is usable while its last health report is this recent.
 const HEALTH_FRESH: Duration = Duration::from_secs(30);
@@ -164,7 +165,7 @@ pub struct Health {
 
 struct Live {
     conn_id: String,
-    tx: mpsc::UnboundedSender<ToNode>,
+    tx: Outbox<ToNode>,
     ip: IpAddr,
     connected_at: i64,
     health: Option<(Health, Instant)>,
@@ -298,7 +299,7 @@ impl EdgeHub {
         };
         let sfu_port = self.sfu_port_for(id);
         if let Some(live) = self.live.read().get(id) {
-            let _ = live.tx.send(ToNode::Config {
+            live.tx.try_send(ToNode::Config {
                 turn: Box::new(turn),
                 sfu_port,
             });
@@ -308,14 +309,14 @@ impl EdgeHub {
     /// `message` to every connected node.
     pub fn broadcast(&self, message: ToNode) {
         for live in self.live.read().values() {
-            let _ = live.tx.send(message.clone());
+            live.tx.try_send(message.clone());
         }
     }
 
     /// `message` to node `id` (when connected).
     pub fn send(&self, id: &str, message: ToNode) {
         if let Some(live) = self.live.read().get(id) {
-            let _ = live.tx.send(message);
+            live.tx.try_send(message);
         }
     }
 
@@ -326,11 +327,10 @@ impl EdgeHub {
         self.pending.lock().insert(request_id, tx);
         let sent = self.live.read().get(id).is_some_and(|live| {
             live.tx
-                .send(ToNode::Sfu {
+                .try_send(ToNode::Sfu {
                     id: request_id,
                     request,
                 })
-                .is_ok()
         });
         let result = if sent {
             match tokio::time::timeout(SFU_TIMEOUT, rx).await {
@@ -386,7 +386,7 @@ impl EdgeHub {
     /// Tell connected nodes about a new control certificate.
     pub fn control_fingerprint(&self, fingerprint: &str) {
         for live in self.live.read().values() {
-            let _ = live.tx.send(ToNode::ControlFingerprint {
+            live.tx.try_send(ToNode::ControlFingerprint {
                 fingerprint: fingerprint.to_owned(),
             });
         }
@@ -398,7 +398,7 @@ impl EdgeHub {
         id: &str,
         conn_id: &str,
         ip: IpAddr,
-        tx: mpsc::UnboundedSender<ToNode>,
+        tx: Outbox<ToNode>,
     ) {
         self.live.write().insert(
             id.to_owned(),
@@ -631,7 +631,7 @@ mod tests {
     }
 
     fn healthy(hub: &EdgeHub, id: &str, ip: &str) {
-        let (tx, _rx) = mpsc::unbounded_channel();
+        let (tx, _rx, _overflow) = crate::outbound::channel();
         hub.attach(id, "c", ip.parse().unwrap(), tx);
         hub.report(
             id,

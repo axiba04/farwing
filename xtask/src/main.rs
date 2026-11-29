@@ -211,8 +211,25 @@ fn command(program: impl AsRef<OsStr>) -> Command {
 
 fn build(root: &Path, directory: Option<PathBuf>) -> Result<(PathBuf, String)> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
+    // Cargo's encoded flags keep a checkout path containing spaces in one argument.
+    let separator = "\x1f";
+    let mut rustflags = std::env::var_os("CARGO_ENCODED_RUSTFLAGS").unwrap_or_else(|| {
+        std::env::var("RUSTFLAGS")
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(separator)
+            .into()
+    });
+    if !rustflags.is_empty() {
+        rustflags.push(separator);
+    }
+    rustflags.push("--remap-path-prefix=");
+    rustflags.push(root.as_os_str());
+    rustflags.push("=farwing");
     let output = command(&cargo)
         .current_dir(root)
+        .env("CARGO_ENCODED_RUSTFLAGS", rustflags)
         .args([
             "build",
             "--release",

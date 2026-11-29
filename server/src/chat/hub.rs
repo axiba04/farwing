@@ -2,12 +2,12 @@
 //! apart from its presence connection; who is online, idle, typing.
 
 use crate::hub::Outbound;
+use crate::outbound::Outbox;
 use farwing_protocol::chat::Status;
 use farwing_protocol::realtime::{Envelope, close};
 use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc::UnboundedSender;
 
 /// Typing notices a user sends per channel at most this often.
 const TYPING_EVERY: Duration = Duration::from_secs(3);
@@ -16,7 +16,7 @@ struct Conn {
     conn_id: String,
     user_id: String,
     auth: crate::hub::LinkAuth,
-    tx: UnboundedSender<Outbound>,
+    tx: Outbox<Outbound>,
     idle: bool,
     /// It said `chat.hello`: pushes go to it.
     ready: bool,
@@ -38,12 +38,12 @@ pub struct ChatHub {
 
 impl ChatHub {
     /// A device's new chat connection; it replaces its previous one (4001).
-    pub fn attach(
+    pub(crate) fn attach(
         &self,
         device: &str,
         auth: &crate::hub::LinkAuth,
         conn_id: &str,
-        tx: UnboundedSender<Outbound>,
+        tx: Outbox<Outbound>,
     ) {
         let mut st = self.st.lock();
         if let Some(old) = st.conns.insert(
@@ -57,9 +57,7 @@ impl ChatHub {
                 ready: false,
             },
         ) {
-            let _ = old
-                .tx
-                .send(Outbound::Close(close::SUPERSEDED, "superseded by a newer connection".into()));
+            old.tx.try_send(Outbound::Close(close::SUPERSEDED, "superseded by a newer connection".into()));
         }
     }
 
@@ -92,7 +90,7 @@ impl ChatHub {
         let st = self.st.lock();
         for (device, c) in &st.conns {
             if c.ready && c.user_id == user && Some(device.as_str()) != except {
-                let _ = c.tx.send(Outbound::Text(text.clone()));
+                c.tx.try_send(Outbound::Text(text.clone()));
             }
         }
     }
@@ -100,7 +98,7 @@ impl ChatHub {
     /// Send `env` to `device`'s connection, when ready.
     pub fn send_device(&self, device: &str, env: &Envelope) {
         if let Some(c) = self.st.lock().conns.get(device).filter(|c| c.ready) {
-            let _ = c.tx.send(Outbound::Text(env.encode()));
+            c.tx.try_send(Outbound::Text(env.encode()));
         }
     }
 
@@ -111,7 +109,7 @@ impl ChatHub {
         let st = self.st.lock();
         for c in st.conns.values() {
             if c.ready && users.contains(&c.user_id) {
-                let _ = c.tx.send(Outbound::Text(text.clone()));
+                c.tx.try_send(Outbound::Text(text.clone()));
             }
         }
     }
@@ -162,7 +160,7 @@ impl ChatHub {
         let st = self.st.lock();
         for (device, c) in &st.conns {
             if matches(device, &c.auth) {
-                let _ = c.tx.send(Outbound::Close(close::REVOKED, "credentials revoked".into()));
+                c.tx.try_send(Outbound::Close(close::REVOKED, "credentials revoked".into()));
             }
         }
     }
@@ -171,21 +169,21 @@ impl ChatHub {
     pub fn close_user(&self, user: &str) {
         let st = self.st.lock();
         for c in st.conns.values().filter(|c| c.user_id == user) {
-            let _ = c.tx.send(Outbound::Close(close::REVOKED, "account revoked".into()));
+            c.tx.try_send(Outbound::Close(close::REVOKED, "account revoked".into()));
         }
     }
 
     /// Close the connection of `device` (signed out or unbound).
     pub fn close_device(&self, device: &str) {
         if let Some(c) = self.st.lock().conns.get(device) {
-            let _ = c.tx.send(Outbound::Close(close::REVOKED, "device revoked".into()));
+            c.tx.try_send(Outbound::Close(close::REVOKED, "device revoked".into()));
         }
     }
 
     pub fn shutdown(&self) {
         let st = self.st.lock();
         for c in st.conns.values() {
-            let _ = c.tx.send(Outbound::Close(1001, "server shutting down".into()));
+            c.tx.try_send(Outbound::Close(1001, "server shutting down".into()));
         }
     }
 
