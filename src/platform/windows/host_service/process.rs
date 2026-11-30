@@ -24,21 +24,29 @@ pub(crate) fn session(pid: u32) -> Result<u32> {
 /// Whether a user is signed in to `session`; overlays never draw over the
 /// logon screen.
 pub(crate) fn logged_on(session: u32) -> bool {
-    use windows::{Win32::System::RemoteDesktop::*, core::PWSTR};
+    logon(session).is_ok_and(|logon| logon.is_some())
+}
+
+/// A logon generation, unchanged by locking/unlocking or reconnecting RDP.
+/// Query failures are distinct from a logged-out session.
+pub(crate) fn logon(session: u32) -> Result<Option<i64>> {
     if session == u32::MAX {
-        return false;
+        return Ok(None);
     }
     unsafe {
         let mut text = PWSTR::null();
         let mut bytes = 0;
-        if WTSQuerySessionInformationW(None, session, WTSUserName, &mut text, &mut bytes).is_err() {
-            return false;
-        }
-        let available = !text.is_null() && bytes > 2 && *text.0 != 0;
+        WTSQuerySessionInformationW(None, session, WTSSessionInfo, &mut text, &mut bytes)?;
+        let info = if !text.is_null() && bytes as usize >= size_of::<WTSINFOW>() {
+            Some(*text.0.cast::<WTSINFOW>())
+        } else {
+            None
+        };
         if !text.is_null() {
             WTSFreeMemory(text.0.cast());
         }
-        available
+        let info = info.ok_or_else(|| windows::core::Error::from(ERROR_INVALID_DATA))?;
+        Ok((info.UserName[0] != 0).then_some(info.LogonTime))
     }
 }
 
@@ -200,6 +208,10 @@ impl Agent {
         } else {
             Self::start_role(session, "", "host-resident")
         }
+    }
+    /// Repair session ACLs in place; the resident and its live peers keep running.
+    pub fn refresh_desktop_access(session: u32) -> Result<()> {
+        Self::start_role(session, "", "desktop-access")?.finish(Duration::from_secs(10))
     }
     pub fn stop_gracefully(self) {
         if let Some(stop) = &self.stop {
@@ -400,7 +412,7 @@ impl Agent {
                 tracing::warn!(%error, "host overlay UIAccess unavailable; fullscreen annotations may be occluded");
             }
         }
-        Self::start_role(session, "", "desktop-access")?.finish(Duration::from_secs(10))?;
+        Self::refresh_desktop_access(session)?;
         let job = Handle(unsafe { CreateJobObjectW(None, None)? });
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -527,6 +539,39 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn session_directory_access_requires_the_hosts_non_inheritable_rights() {
+        use super::*;
+        use windows::Win32::Security::Authorization::*;
+        let mut sid = PSID::default();
+        unsafe { ConvertStringSidToSidW(w!("S-1-5-19"), &mut sid).unwrap() };
+        for (sddl, expected) in [
+            ("D:(A;;0x2000f;;;LS)", true),
+            ("D:(A;;0x2000f;;;SY)", false),
+            ("D:(A;IO;0x2000f;;;LS)", false),
+            ("D:(A;;0x20001;;;LS)", false),
+            ("D:(A;;0x20001;;;LS)(A;;0xe;;;LS)", true),
+            ("D:(D;;0x4;;;LS)(A;;0x2000f;;;LS)", false),
+        ] {
+            let text = crate::product::wide(sddl);
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            let mut dacl = std::ptr::null_mut();
+            let mut present = windows::core::BOOL::default();
+            let mut defaulted = windows::core::BOOL::default();
+            let actual = unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    PCWSTR(text.as_ptr()), SDDL_REVISION_1, &mut descriptor, None,
+                ).unwrap();
+                GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted).unwrap();
+                let actual = named_object_access(dacl, sid).unwrap();
+                let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+                actual
+            };
+            assert_eq!(actual, expected, "{sddl}");
+        }
+        unsafe { let _ = LocalFree(Some(HLOCAL(sid.0))); }
+    }
+
+    #[test]
     fn a_rewritten_image_is_hashed_again() {
         let dir = std::env::temp_dir().join(format!("farwing-image-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -575,7 +620,64 @@ pub(crate) fn desktop_access(parent: u32) -> Result<()> {
     // create objects and read control, without the logon SID's inherited
     // access to the user's own objects.
     let directory = named_objects(session(std::process::id())?, READ_CONTROL_WRITE_DAC)?;
-    grant(directory.0, windows::Win32::Security::Authorization::SE_KERNEL_OBJECT, &host, 0x0002_000F)
+    grant(directory.0, windows::Win32::Security::Authorization::SE_KERNEL_OBJECT, &host, HOST_NAMED_OBJECT_ACCESS)
+}
+
+const HOST_NAMED_OBJECT_ACCESS: u32 = 0x0002_000F;
+
+/// Read the session directory's DACL from SYSTEM's own session. A healthy
+/// resident needs neither a desktop-access child nor another helper log file.
+pub(crate) fn desktop_access_granted(session: u32) -> Result<bool> {
+    use windows::Win32::Security::Authorization::*;
+    let directory = named_objects(session, 0x0002_0000)?; // READ_CONTROL only.
+    let host = crate::product::wide(&super::vault::host_sid()?);
+    let mut sid = PSID::default();
+    unsafe { ConvertStringSidToSidW(PCWSTR(host.as_ptr()), &mut sid)? };
+    let mut dacl = std::ptr::null_mut();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    let result = (|| unsafe {
+        GetSecurityInfo(
+            directory.0, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION,
+            None, None, Some(&mut dacl), None, Some(&mut descriptor),
+        ).ok()?;
+        named_object_access(dacl, sid)
+    })();
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+        let _ = LocalFree(Some(HLOCAL(sid.0)));
+    }
+    result
+}
+
+/// `dacl` and `sid` must remain valid for the duration of this read.
+unsafe fn named_object_access(dacl: *const ACL, sid: PSID) -> Result<bool> {
+    if dacl.is_null() {
+        return Ok(true); // A null DACL permits access.
+    }
+    let mut rights = 0;
+    for index in 0..u32::from(unsafe { (*dacl).AceCount }) {
+        let mut entry = std::ptr::null_mut();
+        unsafe { GetAce(dacl, index, &mut entry)? };
+        let header = unsafe { &*entry.cast::<ACE_HEADER>() };
+        if u32::from(header.AceFlags) & INHERIT_ONLY_ACE.0 != 0 {
+            continue;
+        }
+        let kind = u32::from(header.AceType);
+        if kind == ACCESS_ALLOWED_ACE_TYPE || kind == ACCESS_DENIED_ACE_TYPE {
+            // ACCESS_ALLOWED_ACE and ACCESS_DENIED_ACE share this layout.
+            let ace = unsafe { &*entry.cast::<ACCESS_ALLOWED_ACE>() };
+            let trustee = PSID((&ace.SidStart as *const u32).cast_mut().cast());
+            if unsafe { EqualSid(trustee, sid) }.is_ok() {
+                if kind == ACCESS_DENIED_ACE_TYPE && ace.Mask & HOST_NAMED_OBJECT_ACCESS != 0 {
+                    return Ok(false);
+                }
+                if kind == ACCESS_ALLOWED_ACE_TYPE {
+                    rights |= ace.Mask;
+                }
+            }
+        }
+    }
+    Ok(rights & HOST_NAMED_OBJECT_ACCESS == HOST_NAMED_OBJECT_ACCESS)
 }
 
 #[link(name = "ntdll", kind = "raw-dylib")]

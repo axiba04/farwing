@@ -24,6 +24,61 @@ impl std::fmt::Display for ModeTestRejected {
 }
 impl std::error::Error for ModeTestRejected {}
 
+/// Keep the native status typed: secure desktops can reject layout changes
+/// while their existing screen remains capturable.
+#[derive(Debug)]
+pub(crate) enum LayoutError {
+    Validate(i32),
+    Apply(i32),
+}
+impl std::fmt::Display for LayoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let message = match self {
+            Self::Validate(status) => (t().system.display_layout_rejected)(&status.to_string()),
+            Self::Apply(status) => (t().system.display_layout_apply_failed)(&status.to_string()),
+        };
+        f.write_str(&message)
+    }
+}
+impl std::error::Error for LayoutError {}
+
+pub(crate) fn layout_access_denied(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<LayoutError>(),
+        Some(LayoutError::Validate(5) | LayoutError::Apply(5))
+    )
+}
+
+/// The caller's session, not the active console: local IDD monitors cannot
+/// appear in an RDP session's display topology.
+pub(crate) fn remote_session() -> bool {
+    use windows::Win32::System::RemoteDesktop::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
+    let mut buffer = windows::core::PWSTR::null();
+    let mut bytes = 0;
+    unsafe {
+        let queried = WTSQuerySessionInformationW(
+            None,
+            WTS_CURRENT_SESSION,
+            WTSClientProtocolType,
+            &mut buffer,
+            &mut bytes,
+        );
+        let protocol = if queried.is_ok() && !buffer.is_null() && bytes as usize >= size_of::<u16>() {
+            Some(*buffer.0)
+        } else {
+            None
+        };
+        if !buffer.is_null() {
+            WTSFreeMemory(buffer.0.cast());
+        }
+        protocol.map_or_else(
+            || GetSystemMetrics(SM_REMOTESESSION) != 0,
+            |protocol| protocol == 2,
+        )
+    }
+}
+
 pub(crate) const DPI_VALUES: [u32; 12] =
     [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
 
@@ -60,10 +115,15 @@ impl VirtualProvider {
 
 /// Whether the adapter at `path` (`DISPLAYCONFIG_ADAPTER_NAME`, lowercase)
 /// is software-enumerated: a virtual display driver, not a graphics card,
-/// USB display or a virtual machine's display.
+/// USB display or a virtual machine's display. RDP desktops are excluded.
 fn software_adapter(path: &str) -> bool {
     let instance = path.trim_start_matches(r"\\?\").trim_start_matches(r"\??\");
-    instance.starts_with("root#") || instance.starts_with("swd#")
+    // RDP is a real desktop visible to its session's user, not an unrelated
+    // product's virtual monitor to replace with our local fallback.
+    let rdp = instance
+        .strip_prefix("swd#remotedisplayenum#rdpidd_indirectdisplay")
+        .is_some_and(|suffix| suffix.starts_with('#') || suffix.starts_with('&'));
+    !rdp && (instance.starts_with("root#") || instance.starts_with("swd#"))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -692,11 +752,9 @@ impl SavedTopology {
         ensure!(!paths.is_empty(), "{}", t().system.display_targets_unavailable);
         let flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
         let status = unsafe { SetDisplayConfig(Some(&paths), Some(&modes), flags | SDC_VALIDATE) };
-        ensure!(
-            status == 0,
-            "{}",
-            (t().system.display_layout_rejected)(&status.to_string())
-        );
+        if status != 0 {
+            return Err(LayoutError::Validate(status).into());
+        }
         let status = unsafe {
             SetDisplayConfig(
                 Some(&paths),
@@ -704,11 +762,9 @@ impl SavedTopology {
                 flags | SDC_APPLY | SDC_SAVE_TO_DATABASE,
             )
         };
-        ensure!(
-            status == 0,
-            "{}",
-            (t().system.display_layout_apply_failed)(&status.to_string())
-        );
+        if status != 0 {
+            return Err(LayoutError::Apply(status).into());
+        }
         Ok(missing)
     }
 }
@@ -931,11 +987,36 @@ mod tests {
     fn software_adapters_are_virtual_displays() {
         // Paths as DisplayConfigGetDeviceInfo reports them, lowercased.
         assert!(super::software_adapter(r"\\?\root#display#0000#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}"));
-        assert!(super::software_adapter(r"\\?\swd#remotedisplayenum#rdpidd_indirectdisplay#{5b45201d}"));
+        assert!(super::software_adapter(r"\\?\swd#otherdisplay#0000#{5b45201d}"));
         assert!(!super::software_adapter(r"\\?\pci#ven_10de&dev_2d59&subsys_3ac81043&rev_a1#4&1#{5b45201d}"));
         assert!(!super::software_adapter(r"\\?\usb#vid_17e9&pid_6006#0#{5b45201d}"));
         assert!(super::software_adapter(r"\??\root#display#0001#{5b45201d}"));
         assert!(!super::software_adapter(""));
+    }
+    #[test]
+    fn rdp_displays_are_not_foreign_headless_targets() {
+        for path in [
+            r"\\?\swd#remotedisplayenum#rdpidd_indirectdisplay#{5b45201d}",
+            r"\\?\swd#remotedisplayenum#rdpidd_indirectdisplay&sessionid_0001#{5b45201d}",
+            r"\??\swd#remotedisplayenum#rdpidd_indirectdisplay&sessionid_0002#{5b45201d}",
+        ] {
+            assert!(!super::software_adapter(path), "{path}");
+        }
+        assert!(super::software_adapter(r"\\?\swd#remotedisplayenum#another_driver#{5b45201d}"));
+        assert!(super::software_adapter(r"\\?\swd#remotedisplayenum#rdpidd_indirectdisplay_other#{5b45201d}"));
+    }
+
+    #[test]
+    fn layout_access_denied_keeps_native_status_through_context() {
+        use super::*;
+        for error in [LayoutError::Validate(5), LayoutError::Apply(5)] {
+            assert!(layout_access_denied(&anyhow::Error::new(error).context("super screen")));
+        }
+        assert!(!layout_access_denied(&LayoutError::Validate(87).into()));
+        assert!(!layout_access_denied(&LayoutError::Apply(31).into()));
+        assert!(!layout_access_denied(&anyhow::anyhow!("display layout rejected: 5")));
+        assert!(!layout_access_denied(&windows::core::Error::from(
+            windows::Win32::Foundation::ERROR_ACCESS_DENIED).into()));
     }
     #[test]
     fn inventory_is_reused_while_the_configuration_is_unchanged() {

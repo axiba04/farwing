@@ -285,6 +285,131 @@ fn authorize(pipe: &Pipe) -> Result<()> {
     );
     Ok(())
 }
+#[derive(Default)]
+struct DesktopAccess {
+    granted: Option<Option<i64>>,
+    attempted: Option<std::time::Instant>,
+    checked: Option<std::time::Instant>,
+}
+impl DesktopAccess {
+    fn started(logon: Option<Option<i64>>, now: std::time::Instant) -> Self {
+        // start_host already granted access. Even if the logon query failed,
+        // wait for the retry interval instead of launching a duplicate helper.
+        Self {
+            granted: logon,
+            attempted: Some(now),
+            checked: Some(now),
+        }
+    }
+
+    fn due(&self, logon: Option<i64>, now: std::time::Instant) -> bool {
+        self.attempted
+            .is_none_or(|at| now.duration_since(at) >= Duration::from_secs(3))
+            && (self.granted != Some(logon)
+                // Inspect the DACL for late resets, without spawning a helper
+                // when the session still grants the host access.
+                || self.checked
+                    .is_none_or(|at| now.duration_since(at) >= Duration::from_secs(30)))
+    }
+
+    fn refresh(
+        &mut self,
+        logon: Option<i64>,
+        now: std::time::Instant,
+        check: impl FnOnce() -> Result<bool>,
+        grant: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        if !self.due(logon, now) {
+            return Ok(());
+        }
+        let result = (|| {
+            if self.granted != Some(logon) || !check()? {
+                grant()?;
+            }
+            Ok(())
+        })();
+        self.attempted = Some(now);
+        if result.is_ok() {
+            self.granted = Some(logon);
+            self.checked = Some(now);
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod desktop_access_tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn logon_generations_refresh_access_without_replacing_the_resident() {
+        let start = Instant::now();
+        let mut access = DesktopAccess::started(Some(None), start);
+        let grants = std::cell::Cell::new(0);
+        let grant = || { grants.set(grants.get() + 1); Ok(()) };
+        let logon = start + Duration::from_secs(3);
+        access.refresh(Some(10), logon, || panic!("changed logon"), grant).unwrap();
+        assert_eq!(grants.get(), 1);
+        // Lock/unlock leaves the logon generation unchanged.
+        let unlocked = logon + Duration::from_secs(3);
+        access.refresh(Some(10), unlocked, || panic!("unchanged logon"), grant).unwrap();
+        assert_eq!(grants.get(), 1);
+        // Also detect a same-session re-logon even if logout was not observed.
+        access.refresh(Some(20), unlocked, || panic!("changed logon"), grant).unwrap();
+        access.refresh(None, unlocked + Duration::from_secs(3), || panic!("logout"), grant).unwrap();
+        assert_eq!(grants.get(), 3);
+    }
+
+    #[test]
+    fn startup_and_healthy_acl_checks_never_spawn_another_helper() {
+        let start = Instant::now();
+        for logon in [None, Some(10)] {
+            let mut access = DesktopAccess::started(Some(logon), start);
+            access.refresh(logon, start, || panic!("startup already granted"), || panic!("duplicate helper")).unwrap();
+            let checks = std::cell::Cell::new(0);
+            // An entire day of periodic checks creates no helper processes.
+            for check in 1..=2880 {
+                access.refresh(logon, start + Duration::from_secs(check * 30), || {
+                    checks.set(checks.get() + 1);
+                    Ok(true)
+                }, || panic!("healthy ACL")).unwrap();
+            }
+            assert_eq!(checks.get(), 2880);
+        }
+        let mut unknown = DesktopAccess::started(None, start);
+        unknown.refresh(Some(10), start, || panic!(), || panic!("duplicate helper")).unwrap();
+        assert!(unknown.due(Some(10), start + Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn failed_refresh_is_retried_with_backoff() {
+        let start = Instant::now();
+        let mut access = DesktopAccess::started(Some(None), start);
+        let changed = start + Duration::from_secs(3);
+        assert!(access.refresh(Some(10), changed, || panic!(), || anyhow::bail!("grant failed")).is_err());
+        assert!(!access.due(Some(10), changed + Duration::from_secs(2)));
+        let retry = changed + Duration::from_secs(3);
+        access.refresh(Some(10), retry, || panic!(), || Ok(())).unwrap();
+        assert!(!access.due(Some(10), retry + Duration::from_secs(29)));
+    }
+
+    #[test]
+    fn late_acl_reset_only_spawns_a_helper_when_the_grant_is_missing() {
+        let start = Instant::now();
+        let mut access = DesktopAccess::started(Some(Some(10)), start);
+        let later = start + Duration::from_secs(30);
+        assert!(access.refresh(Some(10), later, || anyhow::bail!("query failed"), || panic!("unknown ACL")).is_err());
+        assert!(!access.due(Some(10), later + Duration::from_secs(2)));
+        let grants = std::cell::Cell::new(0);
+        access.refresh(Some(10), later + Duration::from_secs(3), || Ok(false), || {
+            grants.set(grants.get() + 1);
+            Ok(())
+        }).unwrap();
+        assert_eq!(grants.get(), 1);
+    }
+}
+
 pub(crate) fn supervise(running: impl Fn() -> bool + Sync) -> Result<()> {
     let paused = AtomicBool::new(boot_pause(None)?);
     let child_pid = AtomicU32::new(0);
@@ -304,6 +429,7 @@ pub(crate) fn supervise(running: impl Fn() -> bool + Sync) -> Result<()> {
         });
         let mut child: Option<(u32, process::Agent, std::time::Instant)> = None;
         let mut next_start = std::time::Instant::now();
+        let mut desktop_access = DesktopAccess::default();
         // The background host runs as LocalService with the service's own
         // SID; SYSTEM only when an administrator asks for it or that fails
         // to start or keep running.
@@ -333,6 +459,7 @@ pub(crate) fn supervise(running: impl Fn() -> bool + Sync) -> Result<()> {
                         agent.stop_gracefully();
                     }
                     child_pid.store(0, Ordering::Release);
+                    desktop_access = DesktopAccess::default();
                     let _ = std::fs::remove_file(&pid_file);
                     next_start = std::time::Instant::now() + Duration::from_secs(1);
                 }
@@ -341,8 +468,14 @@ pub(crate) fn supervise(running: impl Fn() -> bool + Sync) -> Result<()> {
                     if let Err(error) = super::super::virtual_audio::Defaults::recover_defaults() {
                         tracing::debug!(%error, "previous virtual microphone defaults not yet restored");
                     }
+                    // Observe before the startup grant: a logon occurring
+                    // during startup must still trigger a refresh afterward.
+                    let logon = as_service.then(|| process::logon(session).ok()).flatten();
                     match process::Agent::start_resident(session, as_service) {
                         Ok(agent) => {
+                            if as_service {
+                                desktop_access = DesktopAccess::started(logon, std::time::Instant::now());
+                            }
                             tracing::info!(pid = agent.pid, as_service, "background host started");
                             std::fs::write(&pid_file, agent.pid.to_string())?;
                             child_pid.store(agent.pid, Ordering::Release);
@@ -353,6 +486,18 @@ pub(crate) fn supervise(running: impl Fn() -> bool + Sync) -> Result<()> {
                             failed(&mut failures, &mut as_service);
                             next_start = std::time::Instant::now() + Duration::from_secs(3);
                         }
+                    }
+                }
+                if as_service && child.is_some()
+                    && let Ok(logon) = process::logon(session)
+                {
+                    if let Err(error) = desktop_access.refresh(
+                        logon,
+                        std::time::Instant::now(),
+                        || process::desktop_access_granted(session),
+                        || process::Agent::refresh_desktop_access(session),
+                    ) {
+                        tracing::warn!(%error, session, "resident desktop access refresh deferred");
                     }
                 }
                 std::thread::sleep(Duration::from_millis(100));

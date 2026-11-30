@@ -64,6 +64,9 @@ fn replacement(t: &Target, own: Option<&str>) -> bool {
     t.active && t.available && !t.foreign() && own.is_none_or(|identity| identity != t.identity)
 }
 pub(crate) fn pin() -> Result<Option<Driver>> {
+    if remote_session() {
+        return Ok(None);
+    }
     if Driver::device_instance().is_err() {
         return Ok(None);
     }
@@ -101,6 +104,9 @@ pub(super) fn ensure(
     ignore: &[String],
     verify_frame: bool,
 ) -> Result<Option<capture::Screen>> {
+    if remote_session() {
+        return Ok(None);
+    }
     let existing = driver.fallback()?;
     let existing_identity = existing.map(output_identity).transpose()?.flatten();
     let targets = Topology::query(true)?.metadata()?;
@@ -208,6 +214,9 @@ pub(super) fn ensure(
 }
 
 pub(super) fn retire(driver: &Driver, replacement_identity: Option<&str>) -> Result<bool> {
+    if remote_session() {
+        return Ok(false);
+    }
     let (output, users) = driver.fallback_state()?;
     if users > u32::from(driver.owns_fallback_pin()) {
         return Ok(false);
@@ -248,7 +257,7 @@ pub(crate) struct Maintainer {
 }
 impl Maintainer {
     pub(crate) fn tick(&mut self) -> Result<()> {
-        if Driver::device_instance().is_err() {
+        if remote_session() || Driver::device_instance().is_err() {
             self.returning = None;
             return Ok(());
         }

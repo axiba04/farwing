@@ -283,6 +283,11 @@ fn recover(path: &std::path::Path) -> Result<()> {
 }
 
 pub(crate) fn recover_abandoned() -> Result<()> {
+    // Local IDD recovery needs the console topology. Preserve its journals
+    // until a console connection can observe and restore those outputs.
+    if remote_session() {
+        return Ok(());
+    }
     let directory = store::root()?.join("recovery");
     if !directory.exists() {
         return Ok(());

@@ -11,7 +11,7 @@ pub(crate) fn transfer_preferences(to_service: bool) -> anyhow::Result<()> {
 use super::{Lease, capture, lock};
 use crate::platform::display::{
     self,
-    topology::{SavedTarget, SavedTopology, Target, Topology},
+    topology::{SavedTarget, SavedTopology, Target, Topology, layout_access_denied, remote_session},
     virtual_driver::Driver,
 };
 use anyhow::{Context, Result, ensure};
@@ -596,6 +596,60 @@ fn restore_dpi(values: &[(String, u32)]) -> Result<()> {
     Ok(())
 }
 
+/// Removing a rejected virtual output usually restores the original desktop
+/// without SetDisplayConfig. Do not forget recovery intent if it did not.
+fn creation_rollback_unchanged(
+    before: &SavedTopology,
+    current: &SavedTopology,
+    removed: Option<&str>,
+) -> bool {
+    let remaining: Vec<_> = current
+        .targets
+        .iter()
+        .filter(|target| Some(target.identity.as_str()) != removed)
+        .collect();
+    before.targets.len() == remaining.len()
+        && before.targets.iter().all(|original| {
+            remaining.iter().any(|now| {
+                original.identity == now.identity
+                    && recovery::same_target(Some(original), Some(now))
+            })
+        })
+}
+
+fn creation_rollback_journal(mut before: Journal, current: &Journal, was_dirty: bool) -> Journal {
+    if !was_dirty {
+        // create_inner's begin() established the session's first recovery
+        // baseline. Retain it, but discard any applied/desired creation state.
+        before.baseline = current.baseline.clone();
+        before.dpi = current.dpi.clone();
+        before.applied = Some(before.baseline.clone());
+        before.applied_dpi = before.dpi.clone();
+    }
+    before
+}
+
+fn wait_for_creation_rollback(
+    before: &SavedTopology,
+    removed: Option<&str>,
+    timeout: Duration,
+    mut snapshot: impl FnMut() -> Result<SavedTopology>,
+) -> Result<bool> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match snapshot() {
+            Ok(current) if creation_rollback_unchanged(before, &current, removed) => return Ok(true),
+            Err(error) if std::time::Instant::now() >= deadline => return Err(error),
+            _ => (),
+        }
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Ok(false);
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(25)));
+    }
+}
+
 impl State {
     fn fallback_driver(&mut self) -> Result<&Driver> {
         if self
@@ -857,20 +911,44 @@ impl State {
         let before = Topology::query(true)?.snapshot()?;
         let dpi = current_dpi()?;
         let preferences = self.preferences.clone();
+        let journal = self.journal.clone();
+        let was_dirty = self.dirty;
         let guid = spec.guid.clone();
         let result = self.create_inner(spec, lease, super_screen);
-        if result.is_err() && self.journal.owned.iter().any(|o| o.guid == guid) {
+        if let Err(error) = &result
+            && self.journal.owned.iter().any(|o| o.guid == guid)
+        {
             let recovery = (|| -> Result<()> {
-                if !before.targets.is_empty() {
+                let denied = layout_access_denied(error);
+                let driver = self.driver()?.driver.clone();
+                // On a secure desktop even replaying the old layout is denied.
+                // Unplug our new output first, then verify the old screens.
+                let unchanged = if denied {
+                    remove_owned(&lock(&driver), &guid)?;
+                    let removed = self
+                        .journal
+                        .owned
+                        .iter()
+                        .find(|o| o.guid == guid)
+                        .and_then(|o| o.identity.as_deref());
+                    wait_for_creation_rollback(&before, removed, Duration::from_secs(2), || {
+                        Topology::query(true)?.snapshot()
+                    })?
+                } else {
+                    false
+                };
+                if !before.targets.is_empty() && !unchanged {
                     before.apply()?;
                     restore_dpi(&dpi)?;
                 }
-                let driver = self.driver()?.driver.clone();
-                remove_owned(&lock(&driver), &guid)?;
-                self.journal.owned.retain(|o| o.guid != guid);
+                if !denied {
+                    remove_owned(&lock(&driver), &guid)?;
+                }
+                // The rejected intent must not become an applied mode change.
+                self.journal = creation_rollback_journal(journal, &self.journal, was_dirty);
                 self.preferences = preferences;
                 self.save_preferences()?;
-                self.applied()
+                self.save()
             })();
             if let Err(error) = recovery {
                 tracing::error!(%error,"virtual display creation rollback remains pending");
