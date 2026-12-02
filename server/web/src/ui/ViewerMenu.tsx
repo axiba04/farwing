@@ -1,6 +1,12 @@
 // The viewer's tool menus: a button that opens a list of items.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons';
+
+const MenuVisibility = createContext<(delta: number) => void>(() => undefined);
+
+export function ViewerMenuProvider({ visibility, children }: { visibility(delta: number): void; children: ReactNode }) {
+  return <MenuVisibility.Provider value={visibility}>{children}</MenuVisibility.Provider>;
+}
 
 export function Menu({
   label,
@@ -16,15 +22,20 @@ export function Menu({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const visibility = useContext(MenuVisibility);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    visibility(1);
     const close = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
     window.addEventListener('mousedown', close);
-    return () => window.removeEventListener('mousedown', close);
-  }, [open]);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      visibility(-1);
+    };
+  }, [open, visibility]);
   return (
     <div className="tool-menu" ref={ref}>
       <button
@@ -32,6 +43,7 @@ export function Menu({
         className={`tool ${open || active ? 'active' : ''}`}
         title={label}
         aria-label={label}
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         <Icon name={icon} size={18} />

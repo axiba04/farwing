@@ -82,6 +82,7 @@ export type ViewerState = 'connecting' | 'negotiating' | 'waiting_media' | 'play
 /// The host's answer, then the connection from it.
 const ANSWER_TIMEOUT_MS = 40_000;
 const CONNECT_TIMEOUT_MS = 15_000;
+const FIRST_FRAME_TIMEOUT_MS = 12_000;
 
 /// How a session ended.
 export interface Ending {
@@ -91,12 +92,16 @@ export interface Ending {
   message(): string;
   /// A new session may succeed (the page tries again).
   recoverable: boolean;
+  closeCode?: number;
+  closeReason?: string;
 }
 
 export interface ViewerEvents {
   state?(state: ViewerState): void;
   ended?(ending: Ending): void;
   stream?(stream: MediaStream): void;
+  waitForFrame?(presented: () => void, acceptCurrent: boolean): () => void;
+  pictureProblem?(problem?: 'first_frame' | 'stalled'): void;
   screens?(screens: fpp.Screens): void;
   streamState?(state: fpp.StreamState): void;
   permissions?(grants: string[]): void;
@@ -214,7 +219,52 @@ const FINAL_REASONS = new Set([
   'replaced',
   'identity',
   'incompatible',
+  'protocol_error',
+  'invalid_ticket',
+  'session_ended',
 ]);
+
+/// A close frame may be the only thing delivered after a session ends.
+export function closeEnding(code: number, detail: string): Ending {
+  const byCode: Record<number, string> = {
+    1000: 'controller_left',
+    1001: 'server_shutdown',
+    4001: 'replaced',
+    4003: 'revoked',
+    4004: 'session_ended',
+    4008: 'protocol_error',
+    4009: 'incompatible',
+    4029: 'rate_limited',
+    4401: 'invalid_ticket',
+  };
+  const ended: Record<string, string> = {
+    'session replaced': 'replaced',
+    'permission revoked': 'permission_revoked',
+    'host offline': 'host_offline',
+    'host closed': 'host_closed',
+    'session expired': 'expired',
+    'relay unavailable': 'relay_unavailable',
+    'server shutting down': 'server_shutdown',
+    kicked: 'kicked',
+    revoked: 'revoked',
+    identity_mismatch: 'identity_mismatch',
+    permission_revoked: 'permission_revoked',
+    replaced: 'replaced',
+    incompatible: 'incompatible',
+  };
+  const reason =
+    (code === 1000 && detail === 'server shutting down' ? 'server_shutdown' : undefined) ??
+    (code === 4004 ? ended[detail] : undefined) ??
+    byCode[code] ??
+    '';
+  return {
+    reason,
+    message: () => endText(reason),
+    recoverable: !FINAL_REASONS.has(reason),
+    closeCode: code,
+    closeReason: detail,
+  };
+}
 
 const identityText = () => t().viewer.ended.reasons.identity_mismatch;
 
@@ -279,16 +329,28 @@ export class Viewer {
   private admission?: Admission;
   private started?: SessionStarted;
   private gen = 0;
-  private remoteSet = false;
+  private remoteGeneration = 0;
   private pendingCandidates: RTCIceCandidateInit[] = [];
+  private localCandidates: RTCIceCandidateInit[] = [];
+  private localUfrags = new Set<string>();
+  private offeredGeneration = 0;
   private tracks = new Map<string, number>();
   private helloTimer = 0;
   private helloAnswered = false;
   private negotiateTimer = 0;
+  private pictureTimer = 0;
+  private cancelFrame?: () => void;
+  private awaitingFrame = false;
+  private acceptCurrentFrame = false;
+  private frameAttempt = 0;
   private stream = new MediaStream();
   /// The host's own video and sound, played again when forwarding ends.
   private directVideo?: MediaStreamTrack;
   private screens?: fpp.Screens;
+  private switchingScreen = false;
+  private screenSwitch = 0;
+  private screenWork = Promise.resolve();
+  private switchFrom?: number;
   private cameras: fpp.CameraInfo[] = [];
   /// A camera session opened its first camera.
   private cameraOpened = false;
@@ -300,6 +362,10 @@ export class Viewer {
   private forward?: ForwardReceiver;
   private stopped = false;
   private iceRestarts = 0;
+  private restartingIce = false;
+  private restartPending = false;
+  private resumingRealtime = false;
+  private makingRestartOffer?: Promise<void>;
   private disconnectedTimer = 0;
   private pointerSeq = 0;
   private sessionRequest = 1;
@@ -342,12 +408,12 @@ export class Viewer {
     this.options = options;
     this.events = events;
     const io: PeerIo = {
-      request: (type, body, timeoutMs) => this.request(type, body, timeoutMs),
+      request: (type, body, timeoutMs, signal) => this.request(type, body, timeoutMs, signal),
       push: (type, body) => this.sendSession(type, body),
       reply: (type, rid, body) => this.sendSession(type, body, fpp.Flag.RESPONSE, rid),
       replyError: (type, rid, code, reason) =>
         this.sendSession(type, fpp.errorBody(code, reason), fpp.Flag.RESPONSE | fpp.Flag.ERROR, rid),
-      bulk: (type, body) => this.sendBulk(type, body),
+      bulk: (type, body, signal) => this.sendBulk(type, body, signal),
     };
     this.input = new InputController({
       send: (body) => this.sendFrame('farwing.control.v2', fpp.encode(fpp.Type.INPUT, body)),
@@ -447,7 +513,12 @@ export class Viewer {
     this.grants = started.grants;
     this.events.permissions?.(this.grants);
     this.log(`started relation=${started.relation} grants=${started.grants.join(',')}`);
-    await this.negotiate(false);
+    try {
+      await this.negotiate(false);
+    } catch (error) {
+      if (!(error instanceof RealtimeError) || error.code !== 'closed') throw error;
+      await this.restartIce(true);
+    }
   }
 
   private createPeer() {
@@ -486,22 +557,28 @@ export class Viewer {
       const c = event.candidate;
       if (!c || !c.candidate) return;
       const json = c.toJSON();
-      this.rt?.send(
-        'rtc.candidate',
-        {
-          attempt_id: this.attempt,
-          candidate: {
-            candidate: json.candidate,
-            sdpMid: json.sdpMid || '0',
-            sdpMLineIndex: json.sdpMLineIndex ?? undefined,
-            usernameFragment: json.usernameFragment ?? undefined,
-          },
-        },
-        { sid: this.sid, gen: this.gen },
-      );
+      if (json.usernameFragment && !this.localUfrags.has(json.usernameFragment)) return;
+      if (this.localCandidates.length >= 256) return;
+      this.localCandidates.push({ ...json, sdpMid: json.sdpMid || '0' });
+      this.sendLocalCandidates();
     };
     pc.ontrack = (event) => this.onTrack(event);
     pc.onconnectionstatechange = () => this.onConnectionState();
+  }
+
+  private sendLocalCandidates() {
+    if (this.resumingRealtime) return;
+    while (this.offeredGeneration === this.gen && this.localCandidates.length) {
+      if (
+        !this.rt?.send(
+          'rtc.candidate',
+          { attempt_id: this.attempt, candidate: this.localCandidates[0] },
+          { sid: this.sid, gen: this.gen },
+        )
+      )
+        return;
+      this.localCandidates.shift();
+    }
   }
 
   /// Create, sign and send an offer (a fresh one or an ICE restart).
@@ -509,8 +586,11 @@ export class Viewer {
     if (!this.pc) this.createPeer();
     const pc = this.pc!;
     if (!restart) this.setState('negotiating');
-    this.gen += 1;
-    this.remoteSet = false;
+    const generation = ++this.gen;
+    this.remoteGeneration = 0;
+    this.pendingCandidates = [];
+    this.localCandidates = [];
+    this.localUfrags.clear();
     if (restart) pc.restartIce();
     let offer = await pc.createOffer();
     // The host receives the microphone only from an audio section that
@@ -528,6 +608,7 @@ export class Viewer {
       }
     }
     const local = opusStereo(offer.sdp ?? '');
+    this.localUfrags = new Set(Array.from(local.matchAll(/^a=ice-ufrag:(\S+)/gm), (match) => match[1]));
     await pc.setLocalDescription({ type: 'offer', sdp: local });
     if (silent) {
       await this.audioTx?.sender.replaceTrack(null);
@@ -544,11 +625,15 @@ export class Viewer {
     if (pake) {
       wire = insertSessionAttribute(wire, `a=x-farwing-pake:${pakeBinding(pake, this.sid, 'controller', prints)}`);
     }
-    this.rt!.send(
+    if (this.pc !== pc || this.gen !== generation || this.isEnded()) return;
+    const sent = this.rt?.send(
       'rtc.offer',
       { attempt_id: this.attempt, restart, network: 3, sdp: wire },
-      { sid: this.sid, gen: this.gen },
+      { sid: this.sid, gen: generation },
     );
+    if (!sent) throw new RealtimeError('closed');
+    this.offeredGeneration = generation;
+    this.sendLocalCandidates();
     this.log(`offer gen=${this.gen}${restart ? ' restart' : ''}`);
     // The host answers once its screen and encoder are ready (a host that
     // must check its encoders again takes 10–15 s); then the connection.
@@ -558,7 +643,12 @@ export class Viewer {
   private armNegotiation(pc: RTCPeerConnection, ms: number) {
     window.clearTimeout(this.negotiateTimer);
     this.negotiateTimer = window.setTimeout(() => {
-      if (pc.connectionState !== 'connected') this.noPath(() => t().viewer.ended.noConnection);
+      if (this.pc !== pc || this.isEnded()) return;
+      if (this.restartingIce) this.iceRestartFailed();
+      else if (pc.connectionState !== 'connected') {
+        if (this.rt?.connected) this.noPath(() => t().viewer.ended.noConnection);
+        else void this.restartIce(true);
+      }
     }, ms);
   }
 
@@ -580,8 +670,10 @@ export class Viewer {
 
   private async onAnswer(envelope: Envelope<RtcDescription>) {
     const data = envelope.data!;
+    const pc = this.pc;
+    const generation = this.gen;
+    if (!pc || (envelope.gen ?? 1) !== generation) return;
     if (data.attempt_id !== this.attempt) return;
-    if (envelope.gen && envelope.gen !== this.gen) return;
     if (!data.sdp || data.sdp.length > 1 << 20) return;
     const signature = sessionAttribute(data.sdp, 'x-farwing-identity');
     const prints = fingerprints(data.sdp);
@@ -604,13 +696,15 @@ export class Viewer {
     }
     this.tracks = videoTracks(data.sdp);
     try {
-      await this.pc!.setRemoteDescription({ type: 'answer', sdp: data.sdp });
+      await pc.setRemoteDescription({ type: 'answer', sdp: data.sdp });
     } catch (error) {
       this.log(`answer rejected: ${(error as Error).message}`);
       return;
     }
-    this.remoteSet = true;
-    if (this.pc && this.pc.connectionState !== 'connected') this.armNegotiation(this.pc, CONNECT_TIMEOUT_MS);
+    if (this.pc !== pc || this.gen !== generation) return;
+    this.remoteGeneration = generation;
+    if (pc.connectionState === 'connected') this.onConnectionState();
+    else this.armNegotiation(pc, CONNECT_TIMEOUT_MS);
     this.descriptorAccepted = hasDependencyDescriptor(data.sdp);
     this.startAcknowledgements();
     this.startStallWatch();
@@ -618,14 +712,15 @@ export class Viewer {
       `answer gen=${envelope.gen ?? 0} tracks=${[...this.tracks].map(([m, t]) => `${m}:${t}`).join(' ')} descriptor=${this.descriptorAccepted}`,
     );
     for (const c of this.pendingCandidates.splice(0)) {
-      await this.pc!.addIceCandidate(c).catch(() => undefined);
+      if (this.pc !== pc || this.gen !== generation) break;
+      await pc.addIceCandidate(c).catch(() => undefined);
     }
   }
 
   private async onCandidate(envelope: Envelope<{ attempt_id: string; candidate: RTCIceCandidateInit }>) {
     const data = envelope.data!;
-    if (data.attempt_id !== this.attempt || !data.candidate?.candidate) return;
-    if (!this.remoteSet) {
+    if ((envelope.gen ?? 1) !== this.gen || data.attempt_id !== this.attempt || !data.candidate?.candidate) return;
+    if (this.remoteGeneration !== this.gen) {
       if (this.pendingCandidates.length < 256) this.pendingCandidates.push(data.candidate);
       return;
     }
@@ -666,11 +761,7 @@ export class Viewer {
     // A new MediaStream object makes <video> pick up the change.
     this.stream = new MediaStream(this.stream.getTracks());
     this.events.stream?.(this.stream);
-    if (track.kind === 'video') {
-      track.onunmute = () => {
-        if (this.state !== 'playing' && this.state !== 'ended') this.setState('playing');
-      };
-    }
+    if (track.kind === 'video' && this.awaitingFrame) this.observeFrame();
   }
 
   private setControlHeld(held: boolean) {
@@ -724,13 +815,16 @@ export class Viewer {
     this.log(`peer ${pc.connectionState}`);
     switch (pc.connectionState) {
       case 'connected':
-        window.clearTimeout(this.negotiateTimer);
         window.clearTimeout(this.disconnectedTimer);
+        if (this.remoteGeneration !== this.gen) return;
+        window.clearTimeout(this.negotiateTimer);
+        this.restartingIce = false;
+        this.restartPending = false;
         this.iceRestarts = 0;
-        if (this.state === 'negotiating') this.setState('waiting_media');
-        else if (this.state === 'reconnecting') {
-          this.setState('playing');
-          void this.recover();
+        if (this.state === 'negotiating' || this.state === 'reconnecting') {
+          const initial = this.state === 'negotiating';
+          if (initial) this.setState('waiting_media');
+          if (!this.awaitingFrame) this.waitForPicture(initial);
         }
         this.sendHello();
         break;
@@ -744,15 +838,78 @@ export class Viewer {
     }
   }
 
-  private async restartIce() {
-    if (this.stopped || !this.pc || this.pc.connectionState === 'connected') return;
-    if (this.iceRestarts >= 3 || !this.rt?.connected) {
+  private async restartIce(force = false) {
+    if (this.stopped || this.isEnded() || !this.pc || this.restartingIce) return;
+    if (!force && this.pc.connectionState === 'connected') return;
+    if (!this.rt?.connected || this.resumingRealtime) {
+      this.restartPending = true;
+      this.beginMediaRecovery();
+      return;
+    }
+    if (this.iceRestarts >= 3) {
       this.noPath(() => t().viewer.ended.connectionLost);
       return;
     }
+    this.restartPending = false;
+    this.restartingIce = true;
     this.iceRestarts += 1;
+    this.beginMediaRecovery();
+    const offer = this.negotiate(true);
+    this.makingRestartOffer = offer;
+    try {
+      await offer;
+    } catch (error) {
+      this.log(`restart failed: ${(error as Error).message}`);
+      this.iceRestartFailed();
+    } finally {
+      if (this.makingRestartOffer === offer) this.makingRestartOffer = undefined;
+    }
+  }
+
+  private iceRestartFailed() {
+    if (!this.restartingIce || this.isEnded()) return;
+    this.restartingIce = false;
+    void this.restartIce(true);
+  }
+
+  private beginMediaRecovery() {
+    this.clearPictureWait();
+    this.events.pictureProblem?.();
+    if (this.state === 'reconnecting') return;
+    this.input.stop();
+    this.setControlHeld(false);
+    this.emitControl();
     this.setState('reconnecting');
-    await this.negotiate(true).catch((error: Error) => this.log(`restart failed: ${error.message}`));
+  }
+
+  private clearPictureWait() {
+    this.awaitingFrame = false;
+    this.frameAttempt++;
+    window.clearTimeout(this.pictureTimer);
+    this.cancelFrame?.();
+    this.cancelFrame = undefined;
+  }
+
+  private waitForPicture(acceptCurrent = false) {
+    this.clearPictureWait();
+    this.awaitingFrame = true;
+    this.acceptCurrentFrame = acceptCurrent;
+    this.pictureTimer = window.setTimeout(() => this.events.pictureProblem?.('first_frame'), FIRST_FRAME_TIMEOUT_MS);
+    this.observeFrame();
+  }
+
+  private observeFrame() {
+    this.cancelFrame?.();
+    const attempt = ++this.frameAttempt;
+    if (!this.stream.getVideoTracks().length) return;
+    this.cancelFrame = this.events.waitForFrame?.(() => {
+      if (!this.awaitingFrame || this.frameAttempt !== attempt || this.isEnded()) return;
+      const recovering = this.state === 'reconnecting';
+      this.clearPictureWait();
+      this.events.pictureProblem?.();
+      this.setState('playing');
+      if (recovering) void this.recover();
+    }, this.acceptCurrentFrame);
   }
 
   /// Every 100 ms, report the newest frame each video track decoded (the
@@ -775,10 +932,15 @@ export class Viewer {
     let since = performance.now();
     let stalling = false;
     let long = false;
+    let lastTrack: MediaStreamTrack | undefined;
     this.stallTimer = window.setInterval(async () => {
-      const pc = this.forward?.connection ?? this.pc;
-      const report = await pc?.getStats().catch(() => undefined);
-      if (!report) return;
+      if (this.state !== 'playing') return;
+      const track = this.stream.getVideoTracks()[0];
+      const receiver = [this.forward?.connection, this.pc]
+        .flatMap((peer) => peer?.getReceivers() ?? [])
+        .find((r) => r.track === track);
+      const report = await receiver?.getStats().catch(() => undefined);
+      if (!report || this.state !== 'playing' || this.stream.getVideoTracks()[0] !== track) return;
       let decoded = 0;
       let received = 0;
       report.forEach((s) => {
@@ -788,18 +950,25 @@ export class Viewer {
         }
       });
       const now = performance.now();
+      if (lastTrack !== track) {
+        lastTrack = track;
+        frames = -1;
+        bytes = 0;
+      }
       const arriving = received > bytes;
       bytes = received;
       if (decoded !== frames) {
+        if (long) this.events.pictureProblem?.();
         frames = decoded;
         since = now;
         stalling = false;
         long = false;
-      } else if (arriving && !stalling && now - since >= 300) {
+      } else if ((arriving || track?.muted) && !stalling && now - since >= 300) {
         stalling = true;
         this.events.stalled?.(false);
       } else if (stalling && !long && now - since >= 3000) {
         long = true;
+        this.events.pictureProblem?.('stalled');
         this.events.stalled?.(true);
       }
     }, 250);
@@ -833,7 +1002,14 @@ export class Viewer {
 
   private sendFrame(label: fpp.ChannelLabel, frame: Uint8Array) {
     const dc = this.channels.get(label);
-    if (dc?.readyState === 'open') dc.send(frame as Uint8Array<ArrayBuffer>);
+    if (dc?.readyState !== 'open') return false;
+    try {
+      dc.send(frame as Uint8Array<ArrayBuffer>);
+      return true;
+    } catch (error) {
+      this.log(`send ${label} failed: ${(error as Error).message}`);
+      return false;
+    }
   }
 
   private nextRequest(): number {
@@ -845,39 +1021,66 @@ export class Viewer {
   /// A message on the session channel, in fragments when it is large.
   private sendSession(type: number, body: Uint8Array, flags = 0, requestId = 0) {
     for (const frame of fpp.encodeFragments(type, body, flags, requestId)) {
-      this.sendFrame('farwing.session.v2', frame);
+      if (!this.sendFrame('farwing.session.v2', frame)) return false;
     }
+    return true;
   }
 
   /// A request on the session channel and its response body.
-  private request(type: number, body: Uint8Array, timeoutMs = 15_000): Promise<Uint8Array> {
+  private request(type: number, body: Uint8Array, timeoutMs = 15_000, signal?: AbortSignal): Promise<Uint8Array> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const dc = this.channels.get('farwing.session.v2');
     if (dc?.readyState !== 'open')
       return Promise.reject(new PeerRequestError('unavailable', '', t().viewer.peer.notReady));
     const rid = this.nextRequest();
     const key = `${type}:${rid}`;
     return new Promise((resolve, reject) => {
-      const timer = window.setTimeout(() => {
+      const fail = (error: Error) => {
+        window.clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
         this.requests.delete(key);
-        reject(new PeerRequestError('timeout', '', t().viewer.peer.noResponse));
-      }, timeoutMs);
-      this.requests.set(key, { resolve, reject, timer });
-      this.sendSession(type, body, 0, rid);
+        reject(error);
+      };
+      const abort = () => fail(signal!.reason as Error);
+      const timer = window.setTimeout(
+        () => fail(new PeerRequestError('timeout', '', t().viewer.peer.noResponse)),
+        timeoutMs,
+      );
+      this.requests.set(key, {
+        timer,
+        resolve: (data) => {
+          signal?.removeEventListener('abort', abort);
+          resolve(data);
+        },
+        reject: fail,
+      });
+      signal?.addEventListener('abort', abort, { once: true });
+      if (!this.sendSession(type, body, 0, rid)) fail(new PeerRequestError('unavailable', '', t().viewer.peer.closed));
     });
   }
 
   /// A frame on the bulk channel once it has room.
-  private async sendBulk(type: number, body: Uint8Array) {
+  private async sendBulk(type: number, body: Uint8Array, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const dc = this.channels.get('farwing.bulk.v2');
     const closed = () => new PeerRequestError('unavailable', '', t().viewer.peer.closed);
     if (dc?.readyState !== 'open') throw closed();
     while (dc.bufferedAmount > BULK_HIGH) {
       await new Promise<void>((resolve) => {
-        dc.addEventListener('bufferedamountlow', () => resolve(), { once: true });
-        window.setTimeout(resolve, 1000);
+        const wake = () => {
+          window.clearTimeout(timer);
+          dc.removeEventListener('bufferedamountlow', wake);
+          signal?.removeEventListener('abort', wake);
+          resolve();
+        };
+        const timer = window.setTimeout(wake, 1000);
+        dc.addEventListener('bufferedamountlow', wake);
+        signal?.addEventListener('abort', wake, { once: true });
       });
+      signal?.throwIfAborted();
       if (dc.readyState !== 'open') throw closed();
     }
+    signal?.throwIfAborted();
     dc.send(fpp.encode(type, body) as Uint8Array<ArrayBuffer>);
   }
 
@@ -1025,13 +1228,45 @@ export class Viewer {
   /// Show another screen of the host on this viewer's one picture
   /// (`video_0`). The answer carries the screen list it left.
   switchScreen(screenId: number): Promise<void> {
-    if (this.cameras.some((c) => c.id === screenId)) return this.openCamera(screenId, 0);
-    return this.capture(screenId, true, 0);
+    if (!this.switchingScreen) this.switchFrom = this.screens?.screens.find((screen) => screen.track === 0)?.id;
+    this.input.releaseAll();
+    this.switchingScreen = true;
+    const sequence = ++this.screenSwitch;
+    const work = this.screenWork.then(async () => {
+      if (sequence !== this.screenSwitch || this.isEnded()) return;
+      const select = (id: number) =>
+        this.cameras.some((camera) => camera.id === id) ? this.openCamera(id, 0) : this.capture(id, true, 0);
+      try {
+        await select(screenId);
+      } catch (error) {
+        const current = this.screens?.screens.find((screen) => screen.track === 0)?.id;
+        // An earlier click may already have changed the host while a newer
+        // one was queued. Restore the screen the user last saw on failure.
+        if (
+          sequence === this.screenSwitch &&
+          !this.isEnded() &&
+          this.switchFrom !== undefined &&
+          current !== this.switchFrom
+        ) {
+          await select(this.switchFrom).catch((rollback: Error) =>
+            this.log(`screen rollback failed: ${rollback.message}`),
+          );
+        }
+        throw error;
+      } finally {
+        if (sequence === this.screenSwitch) {
+          this.switchingScreen = false;
+          if (this.screens && !this.isEnded()) this.events.screens?.(this.screens);
+        }
+      }
+    });
+    this.screenWork = work.catch(() => undefined);
+    return work;
   }
 
   private onScreens(screens: fpp.Screens) {
     this.screens = screens;
-    this.events.screens?.(screens);
+    if (!this.switchingScreen) this.events.screens?.(screens);
     this.openFirstCamera();
   }
 
@@ -1048,7 +1283,7 @@ export class Viewer {
     const camera = this.cameras.find((c) => !c.unavailable);
     if (!camera) return;
     this.cameraOpened = true;
-    void this.openCamera(camera.id, 0);
+    void this.openCamera(camera.id, 0).catch((error: Error) => this.log(`initial camera failed: ${error.message}`));
   }
 
   /// This browser's parameters for a camera of this host, if it chose any.
@@ -1107,15 +1342,24 @@ export class Viewer {
 
   /// Restart the capture of a screen: a fresh key frame.
   async refresh(screenId: number) {
+    this.input.releaseAll();
+    if (this.state === 'playing') this.setState('waiting_media');
+    this.clearPictureWait();
     await this.capture(screenId, false);
-    await this.switchScreen(screenId);
+    if (this.isEnded()) return;
+    // The refreshed keyframe can reach the video before the capture reply.
+    this.waitForPicture();
+    const timer = this.pictureTimer;
+    try {
+      await this.switchScreen(screenId);
+    } catch (error) {
+      if (this.pictureTimer === timer) this.clearPictureWait();
+      throw error;
+    }
   }
 
   private capture(screenId: number, start: boolean, track?: number): Promise<void> {
-    return this.request(fpp.Type.SESSION, fpp.captureControl(screenId, start, track)).then(
-      () => undefined,
-      (error: Error) => this.log(`capture ${screenId} ${start ? 'start' : 'stop'} failed: ${error.message}`),
-    );
+    return this.request(fpp.Type.SESSION, fpp.captureControl(screenId, start, track)).then(() => undefined);
   }
 
   /// Ask the host for a change of this viewer's stream; resolves once it
@@ -1171,6 +1415,10 @@ export class Viewer {
 
   get controlling(): boolean {
     return this.controlHeld;
+  }
+
+  get acceptingInput(): boolean {
+    return this.controlHeld && this.state === 'playing' && !this.switchingScreen;
   }
 
   /// Ask for the control token; input is forwarded only once it is held.
@@ -1383,29 +1631,53 @@ export class Viewer {
     pc.setConfiguration({ ...pc.getConfiguration(), iceServers: iceServers(started) });
     if (await relayed(pc)) {
       this.log('the session relays changed; restarting ICE');
-      await this.negotiate(true).catch((error: Error) => this.log(`restart failed: ${error.message}`));
+      await this.restartIce(true);
     }
   }
 
   private async onClosed(code: number, reason: string) {
     this.log(`realtime closed ${code} ${reason}`);
     if (this.stopped || this.state === 'ended') return;
-    if (!reconnectable(code)) {
-      this.end(code === 4004 ? 'host_closed' : '');
+    const ending = closeEnding(code, reason);
+    if (!reconnectable(code) || !ending.recoverable) {
+      this.finish(ending);
       return;
     }
+    if (this.resumingRealtime) return;
+    this.resumingRealtime = true;
+    if (this.pc && (this.restartingIce || this.remoteGeneration !== this.gen)) {
+      // The server doesn't replay answers sent while this link was detached.
+      this.restartPending = true;
+      window.clearTimeout(this.negotiateTimer);
+      this.beginMediaRecovery();
+    }
     // The peer connection may still be alive; get the realtime link back.
-    for (let attempt = 0; attempt < 8 && !this.stopped && !this.isEnded(); attempt++) {
+    for (let attempt = 0; attempt < 8; attempt++) {
       await new Promise((r) => window.setTimeout(r, Math.min(25000, 1000 * 1.5 ** attempt)));
+      if (this.stopped || this.isEnded()) return;
       try {
         await this.rt!.resume();
-        this.log('realtime resumed');
-        return;
-      } catch {
-        // Try again.
+      } catch (error) {
+        if (error instanceof RealtimeError && error.closeCode !== undefined) {
+          const failure = closeEnding(error.closeCode, error.closeReason ?? '');
+          if (!failure.recoverable) {
+            this.finish(failure);
+            return;
+          }
+        }
+        continue;
       }
+      await this.makingRestartOffer?.catch(() => undefined);
+      if (this.stopped || this.isEnded()) return;
+      this.resumingRealtime = false;
+      if (this.restartPending) this.restartingIce = false;
+      this.log('realtime resumed');
+      const state = this.pc?.connectionState;
+      if (this.restartPending || state === 'failed' || state === 'disconnected') void this.restartIce(true);
+      else this.sendLocalCandidates();
+      return;
     }
-    this.end('');
+    this.finish(ending);
   }
 
   private isEnded(): boolean {
@@ -1431,6 +1703,11 @@ export class Viewer {
   }
 
   private teardown() {
+    this.clearPictureWait();
+    this.screenSwitch++;
+    this.switchingScreen = false;
+    this.pendingCandidates = [];
+    this.localCandidates = [];
     this.input.stop();
     this.setControlHeld(false);
     this.clipboard.reset();

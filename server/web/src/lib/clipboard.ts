@@ -96,16 +96,19 @@ export class ClipboardSync {
     this.events = events;
   }
 
-  /// Offer local text to the host; false when unchanged, just received
-  /// from the host, empty or too large.
-  offer(text: string): boolean {
-    if (!text || text === this.current?.text || text === this.lastRemote) return false;
+  /// Offer local text to the host and return its ID if the offer was sent.
+  offer(text: string, explicit = false): number | undefined {
+    if (!text || (!explicit && (text === this.current?.text || text === this.lastRemote))) return undefined;
     const data = encodeText(text);
-    if (data.length > MAX_TEXT) return false;
+    if (data.length > MAX_TEXT) return undefined;
     this.offerSeq = (this.offerSeq % 0xffffffff) + 1;
+    if (!this.io.push(fpp.Type.CLIPBOARD, offerMessage(this.offerSeq, [TEXT]))) return undefined;
     this.current = { offer: this.offerSeq, data, text };
-    this.io.push(fpp.Type.CLIPBOARD, offerMessage(this.offerSeq, [TEXT]));
-    return true;
+    return this.offerSeq;
+  }
+
+  isCurrentOffer(offer: number): boolean {
+    return this.current?.offer === offer;
   }
 
   /// The host's clipboard text, without the automatic mode.
@@ -183,7 +186,7 @@ export class ClipboardSync {
         return;
       }
       this.io.reply(fpp.Type.CLIPBOARD, frame.requestId, dataMessage(current.data.length, new Uint8Array()));
-      void this.sendStream(stream, current.data);
+      void this.sendStream(stream, current.data).catch((error: Error) => this.events.log?.(error.message));
       return;
     }
     const abort = f.message(8);

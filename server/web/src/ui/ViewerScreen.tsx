@@ -4,7 +4,7 @@
 // host events and automatic recovery; within the granted capabilities,
 // keyboard and mouse control (special keys, pointer lock, touch), the text
 // clipboard, files and the microphone.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { t as messagesNow, type Messages } from '../i18n';
 import { useT } from '../i18n/react';
 import { argbCss, type AnnotationState } from '../lib/annotation';
@@ -23,11 +23,13 @@ import type {
 import { DisplayKind, HostEventKind } from '../lib/fpp';
 import { SystemCommand, Usage } from '../lib/input';
 import { PeerRequestError } from '../lib/peerio';
+import { RealtimeError } from '../lib/realtime';
 import { sendViewerReport, VisitSummary } from '../lib/record';
 import { VideoCodec, type VideoCodecId } from '../lib/sdp';
 import { mbps, tierRate } from '../lib/quality';
 import { pathLabel, StatsSampler, type ViewStats } from '../lib/stats';
 import {
+  closeEnding,
   failureText,
   Viewer,
   type Admission,
@@ -37,9 +39,10 @@ import {
   type ViewerState,
   WIRE_CODEC,
 } from '../lib/viewer';
+import { ViewerSound, viewerToolbarMode, waitForVideoFrame, type SoundState } from '../lib/viewerMedia';
 import { FilesPanel, TransferList } from './FilesPanel';
 import { CameraMenu, orientationStyle } from './CameraMenu';
-import { Menu, MenuItem } from './ViewerMenu';
+import { Menu, MenuItem, ViewerMenuProvider } from './ViewerMenu';
 import { Icon, type IconName } from './icons';
 import { Button, Spinner } from './kit';
 import { Dialog, useOverlay } from './overlay';
@@ -67,6 +70,7 @@ const POINTER_KEY = 'farwing.viewer.pointer';
 const TOUCH_KEY = 'farwing.viewer.touch';
 /// The performance monitor: compact (the default), detailed or off.
 const PERF_KEY = 'farwing.viewer.perf';
+const TOOLBAR_KEY = 'farwing.viewer.toolbar';
 /// While a session is open the web login counts as in use: the server
 /// expires idle web logins after `session_idle_minutes` (30 by default).
 const KEEP_ALIVE_MS = 5 * 60 * 1000;
@@ -194,6 +198,7 @@ function ToolButton({
   active,
   disabled,
   dim,
+  attention,
 }: {
   icon: IconName;
   label: string;
@@ -202,11 +207,12 @@ function ToolButton({
   disabled?: boolean;
   /// Shown as unavailable, still clickable.
   dim?: boolean;
+  attention?: boolean;
 }) {
   return (
     <button
       type="button"
-      className={`tool ${active ? 'active' : ''} ${dim ? 'dim' : ''}`}
+      className={`tool ${active ? 'active' : ''} ${dim ? 'dim' : ''} ${attention ? 'attention' : ''}`}
       title={label}
       aria-label={label}
       disabled={disabled}
@@ -242,7 +248,17 @@ function sendCapture(v: Viewer, quality: number, fps: number, codec: number, cur
   });
 }
 
-export function ViewerScreen({
+export function ViewerScreen(props: ViewerScreenProps) {
+  const [openMenus, setOpenMenus] = useState(0);
+  const visibility = useCallback((delta: number) => setOpenMenus((count) => count + delta), []);
+  return (
+    <ViewerMenuProvider visibility={visibility}>
+      <ViewerScreenContent {...props} menuOpen={openMenus > 0} />
+    </ViewerMenuProvider>
+  );
+}
+
+function ViewerScreenContent({
   title,
   subtitle,
   admit,
@@ -250,10 +266,12 @@ export function ViewerScreen({
   onLeave,
   autoRetry = true,
   camera = false,
-}: ViewerScreenProps) {
+  menuOpen,
+}: ViewerScreenProps & { menuOpen: boolean }) {
   const t = useT();
   const { toast } = useOverlay();
   const root = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const viewer = useRef<Viewer | undefined>(undefined);
@@ -268,6 +286,10 @@ export function ViewerScreen({
   const [retryAt, setRetryAt] = useState<number>();
   const [now, setNow] = useState(() => Date.now());
   const [screens, setScreens] = useState<Screens>();
+  const [switching, setSwitching] = useState<number>();
+  const switchSequence = useRef(0);
+  const [pictureProblem, setPictureProblem] = useState<'first_frame' | 'stalled'>();
+  const [refreshing, setRefreshing] = useState(false);
   const [cameras, setCameras] = useState<CameraInfo[]>([]);
   const [cameraPip, setCameraPip] = useState<{ camera: number; stream?: MediaStream }>();
   const pipVideo = useRef<HTMLVideoElement>(null);
@@ -297,10 +319,15 @@ export function ViewerScreen({
   const [perfHistory, setPerfHistory] = useState<PerfSample[]>([]);
   const playingSince = useRef<number>(undefined);
   const [uptime, setUptime] = useState(0);
-  const [muted, setMuted] = useState(true);
+  const [soundState, setSoundState] = useState<SoundState>('initial');
+  const sound = useRef(new ViewerSound(setSoundState));
+  const muted = soundState !== 'playing';
   const [volume, setVolume] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [barVisible, setBarVisible] = useState(true);
+  const [hideBar, setHideBar] = useState(() => localStorage.getItem(TOOLBAR_KEY) !== 'fixed');
+  const [barHovered, setBarHovered] = useState(false);
+  const [barFocused, setBarFocused] = useState(false);
   const [videoSize, setVideoSize] = useState<[number, number]>([0, 0]);
   const [frameQuality, setFrameQuality] = useState(5);
   /// A suggestion shown with the room notices.
@@ -328,7 +355,11 @@ export function ViewerScreen({
   const [clipboardAuto, setClipboardAuto] = useState(() => localStorage.getItem(CLIPBOARD_KEY) !== '0');
   /// Text the host copied that could not be written locally yet.
   const [pendingCopy, setPendingCopy] = useState<string>();
-  const [typing, setTyping] = useState<string>();
+  const [typing, setTyping] = useState(false);
+  const closeTyping = useCallback(() => setTyping(false), []);
+  const [draft, setDraft] = useState('');
+  const [draftOffer, setDraftOffer] = useState<{ viewer: Viewer; id: number }>();
+  const [draftError, setDraftError] = useState<string>();
   const [dragOver, setDragOver] = useState(false);
   const [keyboardLocked, setKeyboardLocked] = useState(false);
   const [ink, setInk] = useState<AnnotationState>({ available: false, enabled: false });
@@ -378,6 +409,9 @@ export function ViewerScreen({
             if (video.current) video.current.srcObject = stream;
             setAudioTrack(stream.getAudioTracks()[0]);
           },
+          waitForFrame: (presented, acceptCurrent) =>
+            video.current ? waitForVideoFrame(video.current, presented, acceptCurrent) : () => undefined,
+          pictureProblem: setPictureProblem,
           screens: setScreens,
           cameras: setCameras,
           listen: setListenStream,
@@ -432,11 +466,16 @@ export function ViewerScreen({
       );
       current = v;
       viewer.current = v;
+      v.clipboard.auto = clipboardAuto;
       v.setQualityChoice(capture.current.quality);
       // For testing from the developer tools of the dev server only.
       if (import.meta.env.DEV) (window as unknown as { farwingViewer?: Viewer }).farwingViewer = v;
       v.start().catch((error: unknown) => {
         if (v.state === 'ended') return;
+        if (error instanceof RealtimeError && error.closeCode !== undefined) {
+          onEnded(closeEnding(error.closeCode, error.closeReason ?? ''));
+          return;
+        }
         const code = error instanceof ApiError ? error.code : ((error as { code?: string })?.code ?? 'error');
         onEnded({
           reason: code,
@@ -458,6 +497,10 @@ export function ViewerScreen({
       setMic({ state: 'off' });
       setInk({ available: false, enabled: false });
       setRelative(false);
+      setSwitching(undefined);
+      setRefreshing(false);
+      setDraftOffer(undefined);
+      setPictureProblem(undefined);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generation]);
@@ -468,6 +511,7 @@ export function ViewerScreen({
     setEnding(undefined);
     setBanner(undefined);
     setPointers([]);
+    setPictureProblem(undefined);
     setGeneration((g) => g + 1);
   }, []);
 
@@ -549,18 +593,26 @@ export function ViewerScreen({
     return () => window.clearTimeout(timer);
   }, [banner]);
 
-  // Full screen state and the toolbar that hides in it.
+  // Full screen and toolbar visibility are independent (including F11).
   useEffect(() => {
     const change = () => setFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', change);
     return () => document.removeEventListener('fullscreenchange', change);
   }, []);
-  const hideTimer = useRef(0);
-  const showBar = useCallback(() => {
-    setBarVisible(true);
-    window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => setBarVisible(false), 3000);
-  }, []);
+  const playing0 = state === 'playing';
+  const toolbarMode = viewerToolbarMode(
+    playing0,
+    hideBar,
+    barVisible,
+    barHovered || barFocused || menuOpen || askControl || typing || panel !== 'none',
+  );
+  useEffect(() => {
+    if (toolbarMode !== 'auto') return;
+    const timer = window.setTimeout(() => setBarVisible(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [toolbarMode]);
+  const showBar = () => setBarVisible(true);
+  const barHidden = toolbarMode === 'hidden';
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -570,15 +622,22 @@ export function ViewerScreen({
   const toggleMute = useCallback(() => {
     const v = video.current;
     if (!v) return;
-    v.muted = !v.muted;
-    setMuted(v.muted);
-    if (!v.muted) {
-      void v.play().catch(() => {
-        v.muted = true;
-        setMuted(true);
-      });
-    }
+    if (sound.current.state === 'playing' || sound.current.state === 'starting') sound.current.mute(v);
+    else void sound.current.unmute(v, false);
   }, []);
+
+  const activatePicture = (e: PointerEvent<HTMLDivElement>) => {
+    const v = video.current;
+    if (!v || !audioAllowed || !playing0 || sound.current.state !== 'initial') return;
+    if (e.target instanceof Element && e.target.closest('button, a, input, select, textarea, [role="button"]')) return;
+    const rect = v.getBoundingClientRect();
+    const box = contentBox(v, scale);
+    const x = e.clientX - rect.left - box.x;
+    const y = e.clientY - rect.top - box.y;
+    if (x >= 0 && y >= 0 && x < box.w && y < box.h) {
+      sound.current.pictureDown(v, e, navigator.userActivation?.isActive === true);
+    }
+  };
 
   const screenshot = useCallback(() => {
     const v = video.current;
@@ -652,7 +711,9 @@ export function ViewerScreen({
 
   // Control ------------------------------------------------------------------
 
-  const playing0 = state === 'playing';
+  useEffect(() => {
+    setBarFocused(bar.current?.contains(document.activeElement) ?? false);
+  }, [playing0]);
   // Take the token once the picture plays, unless the user turned control
   // off; automatic: refused quietly when others are in the session.
   useEffect(() => {
@@ -720,7 +781,7 @@ export function ViewerScreen({
     video,
     viewer,
     map: pictureMap,
-    active: control.held && playing0 && !annotating,
+    active: control.held && playing0 && !annotating && switching === undefined,
     relative,
     onUnlocked,
     touchNative: !!hostFeatures.touch && !touchMouse,
@@ -729,7 +790,7 @@ export function ViewerScreen({
 
   const special = (run: (v: Viewer) => void) => {
     const v = viewer.current;
-    if (!v?.controlling) return;
+    if (!v?.acceptingInput) return;
     run(v);
     stage.current?.focus({ preventScroll: true });
   };
@@ -773,8 +834,8 @@ export function ViewerScreen({
       const text = await navigator.clipboard.readText();
       if (!text) toast(t.viewer.screen.localClipboardEmpty, 'red');
       else {
-        viewer.current?.clipboard.offer(text);
-        toast(t.viewer.screen.sentToHost);
+        if (viewer.current?.clipboard.offer(text, true)) toast(t.viewer.screen.sentToHost);
+        else toast(t.viewer.screen.textSendFailed, 'red');
       }
     } catch {
       toast(t.viewer.screen.clipboardDenied, 'red');
@@ -800,12 +861,37 @@ export function ViewerScreen({
     }
   };
 
-  /// Type text through the clipboard: offer it, then Ctrl+V.
-  const typeText = (text: string) => {
+  // The clipboard protocol does not acknowledge applying an offer. Keep the
+  // draft and require a separate, deliberate paste action.
+  const sendDraft = () => {
     const v = viewer.current;
-    if (!v?.controlling || !text) return;
-    v.clipboard.offer(text);
-    window.setTimeout(() => v.input.chord([Usage.CTRL, Usage.V]), 150);
+    const id = v?.acceptingInput && v.grants.includes('clipboard') ? v.clipboard.offer(draft, true) : undefined;
+    if (!v || id === undefined) {
+      setDraftOffer(undefined);
+      setDraftError(t.viewer.screen.textSendFailed);
+      return;
+    }
+    setDraftError(undefined);
+    setDraftOffer({ viewer: v, id });
+  };
+
+  const pasteDraft = () => {
+    const v = viewer.current;
+    if (
+      !v?.acceptingInput ||
+      !v.grants.includes('clipboard') ||
+      draftOffer?.viewer !== v ||
+      !v.clipboard.isCurrentOffer(draftOffer.id)
+    ) {
+      setDraftOffer(undefined);
+      setDraftError(t.viewer.screen.textSendFailed);
+      return;
+    }
+    v.input.chord([Usage.CTRL, Usage.V]);
+    setTyping(false);
+    setDraft('');
+    setDraftOffer(undefined);
+    stage.current?.focus({ preventScroll: true });
   };
 
   // Annotation ------------------------------------------------------------------
@@ -851,6 +937,39 @@ export function ViewerScreen({
   // The screen in video_0: what input positions refer to (a camera takes no input).
   const shown = screens?.screens.find((s) => s.track === 0) ?? current;
   const showsCamera = shown?.kind === DisplayKind.CAMERA;
+  const switchDisplay = (id: number) => {
+    const v = viewer.current;
+    if (v?.state !== 'playing' || (switching === undefined && shown?.id === id)) return;
+    const sequence = ++switchSequence.current;
+    setSwitching(id);
+    void v
+      .switchScreen(id)
+      .catch((error: unknown) => {
+        if (sequence !== switchSequence.current || viewer.current !== v || v.state === 'ended') return;
+        const m = messagesNow().viewer.screen;
+        const reasons: Record<string, string> = m.displayReasons;
+        setBanner(m.switchFailed((error instanceof PeerRequestError && reasons[error.reason]) || errorText(error)));
+      })
+      .finally(() => {
+        if (sequence === switchSequence.current && viewer.current === v) setSwitching(undefined);
+      });
+  };
+  const refreshPicture = () => {
+    const v = viewer.current;
+    const id = shown?.id ?? current?.id;
+    if (!v || id === undefined || refreshing) return;
+    setRefreshing(true);
+    void v
+      .refresh(id)
+      .catch((error: unknown) => {
+        if (viewer.current !== v || v.state === 'ended') return;
+        setBanner(messagesNow().viewer.screen.refreshFailed(errorText(error)));
+        setPictureProblem('first_frame');
+      })
+      .finally(() => {
+        if (viewer.current === v) setRefreshing(false);
+      });
+  };
   pictureMap.current =
     shown && !showsCamera
       ? {
@@ -894,7 +1013,6 @@ export function ViewerScreen({
 
   // Our indicator pointer and clicks, when shared: normalized to the picture.
   const onPointer = (e: React.PointerEvent<HTMLDivElement>, visible: boolean, phase?: number) => {
-    showBar();
     if (control.held || !sharePointer || !video.current || !current || !box) return;
     // Wire buttons: 1 left, 2 right, 3 middle.
     const button = ({ 0: 1, 1: 3, 2: 2 } as Record<number, number>)[e.button];
@@ -917,8 +1035,38 @@ export function ViewerScreen({
   };
 
   return (
-    <div ref={root} className={`viewer ${fullscreen && !barVisible ? 'bar-hidden' : ''}`} onMouseMove={showBar}>
-      <header className="viewer-bar">
+    <div ref={root} className={`viewer ${hideBar ? 'toolbar-auto' : ''} ${barHidden ? 'bar-hidden' : ''}`}>
+      {barHidden && (
+        <button
+          type="button"
+          className="viewer-bar-handle"
+          aria-label={t.viewer.screen.showToolbar}
+          title={t.viewer.screen.showToolbar}
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse') showBar();
+          }}
+          onClick={() => {
+            showBar();
+            window.requestAnimationFrame(() => bar.current?.querySelector('button')?.focus({ preventScroll: true }));
+          }}
+        />
+      )}
+      <header
+        ref={bar}
+        className="viewer-bar"
+        onPointerEnter={() => {
+          setBarHovered(true);
+          showBar();
+        }}
+        onPointerLeave={() => setBarHovered(false)}
+        onFocus={() => {
+          setBarFocused(true);
+          showBar();
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setBarFocused(false);
+        }}
+      >
         <button type="button" className="tool" title={t.viewer.back} onClick={onLeave}>
           <Icon name="back" size={18} />
         </button>
@@ -946,7 +1094,7 @@ export function ViewerScreen({
                   key={s.id}
                   selected={s.id === screens.current}
                   hint={`${s.width}×${s.height}`}
-                  onClick={() => viewer.current?.switchScreen(s.id)}
+                  onClick={() => switchDisplay(s.id)}
                 >
                   {s.name || t.viewer.screen.displayN(i + 1)}
                   {s.primary ? t.viewer.screen.primary : ''}
@@ -993,7 +1141,10 @@ export function ViewerScreen({
               pip={cameraPip?.camera}
               onPip={(id) => {
                 setCameraPip(id === undefined ? undefined : { camera: id });
-                void viewer.current?.pictureInPicture(id);
+                void viewer.current?.pictureInPicture(id).catch((error: Error) => {
+                  setCameraPip((p) => (p?.camera === id ? undefined : p));
+                  setBanner(errorText(error));
+                });
               }}
             />
           )}
@@ -1067,7 +1218,7 @@ export function ViewerScreen({
               {clipboardAllowed && (
                 <>
                   <div className="menu-label">{t.viewer.screen.text}</div>
-                  <MenuItem onClick={() => setTyping('')}>{t.viewer.screen.typeText}</MenuItem>
+                  <MenuItem onClick={() => setTyping(true)}>{t.viewer.screen.typeText}</MenuItem>
                 </>
               )}
             </Menu>
@@ -1198,6 +1349,25 @@ export function ViewerScreen({
             <MenuItem selected={scale === 'original'} onClick={() => setScale('original')}>
               {t.viewer.screen.original}
             </MenuItem>
+            <div className="menu-label">{t.viewer.screen.toolbar}</div>
+            <MenuItem
+              selected={hideBar}
+              onClick={() => {
+                localStorage.setItem(TOOLBAR_KEY, 'auto');
+                setHideBar(true);
+              }}
+            >
+              {t.viewer.screen.autoHideToolbar}
+            </MenuItem>
+            <MenuItem
+              selected={!hideBar}
+              onClick={() => {
+                localStorage.setItem(TOOLBAR_KEY, 'fixed');
+                setHideBar(false);
+              }}
+            >
+              {t.viewer.screen.pinToolbar}
+            </MenuItem>
           </Menu>
           <Menu label={t.viewer.screen.quality} icon="settings">
             <div className="menu-label">{t.viewer.screen.quality}</div>
@@ -1268,7 +1438,18 @@ export function ViewerScreen({
           <div className="volume">
             <ToolButton
               icon={muted || !audioAllowed ? 'mute' : 'volume'}
-              label={audioAllowed ? (muted ? t.viewer.screen.unmute : t.viewer.screen.mute) : t.viewer.screen.noAudio}
+              label={
+                !audioAllowed
+                  ? t.viewer.screen.noAudio
+                  : soundState === 'initial'
+                    ? t.viewer.screen.initialMute
+                    : soundState === 'blocked'
+                      ? t.viewer.screen.audioBlocked
+                      : soundState === 'starting' || !muted
+                        ? t.viewer.screen.mute
+                        : t.viewer.screen.unmute
+              }
+              attention={audioAllowed && (soundState === 'initial' || soundState === 'blocked')}
               onClick={toggleMute}
               disabled={!audioAllowed}
             />
@@ -1316,8 +1497,15 @@ export function ViewerScreen({
         style={control.held && !relative && cursor ? { cursor } : undefined}
         onDoubleClick={() => !control.held && toggleFullscreen()}
         onPointerMove={(e) => onPointer(e, true)}
-        onPointerDown={(e) => onPointer(e, true, 1)}
-        onPointerUp={(e) => onPointer(e, true, 2)}
+        onPointerDown={(e) => {
+          activatePicture(e);
+          onPointer(e, true, 1);
+        }}
+        onPointerUp={(e) => {
+          sound.current.pictureEnd(e.pointerId, playing0 && audioAllowed ? (video.current ?? undefined) : undefined);
+          onPointer(e, true, 2);
+        }}
+        onPointerCancel={(e) => sound.current.pictureEnd(e.pointerId)}
         onPointerLeave={(e) => onPointer(e, false)}
         onDragOver={(e) => {
           if (!filesAllowed || !playing || !e.dataTransfer.types.includes('Files')) return;
@@ -1337,7 +1525,7 @@ export function ViewerScreen({
             ref={video}
             autoPlay
             playsInline
-            muted
+            muted={muted}
             onResize={(e) => setVideoSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])}
             style={{
               ...(scale === 'original' && videoSize[0]
@@ -1380,7 +1568,7 @@ export function ViewerScreen({
                 aria-label={t.viewer.camera.closePip}
                 onClick={() => {
                   setCameraPip(undefined);
-                  void viewer.current?.pictureInPicture(undefined);
+                  void viewer.current?.pictureInPicture(undefined).catch((error: Error) => setBanner(errorText(error)));
                 }}
               >
                 <Icon name="close" size={14} />
@@ -1429,12 +1617,26 @@ export function ViewerScreen({
                   <div className="muted">{t.viewer.ended.gaveUp}</div>
                 ) : null}
                 <div className="row gap-sm">
-                  {(ending.recoverable || !autoRetry) && (
+                  {ending.recoverable && (
                     <Button variant="primary" icon="refresh" onClick={retryNow}>
                       {t.viewer.ended.retryNow}
                     </Button>
                   )}
                   <Button onClick={onLeave}>{t.viewer.back}</Button>
+                </div>
+              </div>
+            ) : pictureProblem ? (
+              <div className="stack" style={{ alignItems: 'center' }}>
+                <div className="overlay-title">{t.viewer.screen.noFirstFrame}</div>
+                <div className="row gap-sm">
+                  {(shown || current) && (
+                    <Button disabled={refreshing} onClick={refreshPicture}>
+                      {t.viewer.screen.refreshPicture}
+                    </Button>
+                  )}
+                  <Button variant="primary" icon="refresh" onClick={retryNow}>
+                    {t.viewer.ended.retryNow}
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -1446,16 +1648,24 @@ export function ViewerScreen({
           </div>
         )}
 
-        {playing && audioAllowed && muted && (
-          <button type="button" className="unmute-hint" onClick={toggleMute}>
-            <Icon name="volume" size={16} /> {t.viewer.screen.clickToUnmute}
-          </button>
+        {(banner || switching !== undefined) && (
+          <div className="viewer-banner" role="status">
+            {switching !== undefined ? t.viewer.screen.switchingDisplay : banner}
+          </div>
         )}
-        {banner && <div className="viewer-banner">{banner}</div>}
+        {playing && pictureProblem === 'stalled' && (
+          <div className="picture-recovery" role="status">
+            <span>{t.viewer.screen.pictureStalled}</span>
+            <Button disabled={refreshing || switching !== undefined || (!shown && !current)} onClick={refreshPicture}>
+              {t.viewer.screen.refreshPicture}
+            </Button>
+            <Button onClick={retryNow}>{t.viewer.ended.retryNow}</Button>
+          </div>
+        )}
         {playing && <RoomNotices people={people} forwarding={forwarding} hint={hint} t={t} />}
-        {keyboardLocked && barVisible && <div className="viewer-hint">{t.viewer.screen.keyboardLocked}</div>}
+        {keyboardLocked && !barHidden && <div className="viewer-hint">{t.viewer.screen.keyboardLocked}</div>}
         {pendingCopy !== undefined && (
-          <button type="button" className="unmute-hint copy-hint" onClick={() => copyLocally(pendingCopy)}>
+          <button type="button" className="copy-hint" onClick={() => copyLocally(pendingCopy)}>
             <Icon name="clipboard" size={16} /> {t.viewer.screen.copyHostText}
           </button>
         )}
@@ -1509,27 +1719,39 @@ export function ViewerScreen({
       </Dialog>
 
       <Dialog
-        open={typing !== undefined}
+        open={typing}
         title={t.viewer.screen.typeTitle}
-        onClose={() => setTyping(undefined)}
+        onClose={closeTyping}
         footer={
           <>
-            <Button onClick={() => setTyping(undefined)}>{t.common.cancel}</Button>
-            <Button
-              variant="primary"
-              disabled={!typing}
-              onClick={() => {
-                const text = typing ?? '';
-                setTyping(undefined);
-                typeText(text);
-              }}
-            >
-              {t.viewer.screen.send}
+            <Button onClick={() => setTyping(false)}>{t.common.cancel}</Button>
+            <Button variant={draftOffer ? undefined : 'primary'} disabled={!draft} onClick={sendDraft}>
+              {t.viewer.screen.sendText}
             </Button>
+            {draftOffer && (
+              <Button variant="primary" onClick={pasteDraft}>
+                {t.viewer.screen.pasteText}
+              </Button>
+            )}
           </>
         }
       >
-        <textarea className="input" rows={5} value={typing ?? ''} onChange={(e) => setTyping(e.target.value)} />
+        <textarea
+          className="input"
+          rows={5}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setDraftOffer(undefined);
+            setDraftError(undefined);
+          }}
+        />
+        {draftError && <p role="alert">{draftError}</p>}
+        {draftOffer && (
+          <p className="muted" role="status">
+            {t.viewer.screen.confirmTextPaste}
+          </p>
+        )}
       </Dialog>
 
       {panel !== 'none' && (

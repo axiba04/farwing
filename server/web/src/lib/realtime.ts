@@ -45,12 +45,17 @@ export class RealtimeError extends Error {
   server: boolean;
   /// The WebSocket close code when the connection could not be opened.
   closeCode?: number;
-  constructor(code: string, options: { server?: boolean; details?: unknown; closeCode?: number } = {}) {
+  closeReason?: string;
+  constructor(
+    code: string,
+    options: { server?: boolean; details?: unknown; closeCode?: number; closeReason?: string } = {},
+  ) {
     super(code);
     this.code = code;
     this.server = !!options.server;
     this.details = options.details;
     this.closeCode = options.closeCode;
+    this.closeReason = options.closeReason;
     this.message = this.text();
   }
 
@@ -134,6 +139,7 @@ export class Realtime {
         }
       }, 10000);
       ws.onmessage = (event) => {
+        if (ws !== this.ws || this.closedByUs) return;
         if (typeof event.data !== 'string') return;
         let envelope: Envelope;
         try {
@@ -159,17 +165,15 @@ export class Realtime {
       };
       ws.onclose = (event) => {
         window.clearTimeout(helloTimer);
+        if (!ready) reject(new RealtimeError('closed', { closeCode: event.code, closeReason: event.reason }));
+        if (ws !== this.ws) return;
         window.clearTimeout(this.watchdog);
         for (const [, p] of this.pending) {
           window.clearTimeout(p.timer);
-          p.reject(new RealtimeError('closed'));
+          p.reject(new RealtimeError('closed', { closeCode: event.code, closeReason: event.reason }));
         }
         this.pending.clear();
-        if (!ready) {
-          reject(new RealtimeError('closed', { closeCode: event.code }));
-          return;
-        }
-        if (ws === this.ws && !this.closedByUs) this.events.closed(event.code, event.reason);
+        if (ready && !this.closedByUs) this.events.closed(event.code, event.reason);
       };
     });
   }
@@ -204,14 +208,17 @@ export class Realtime {
   }
 
   private raw(envelope: Envelope) {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(envelope));
+    if (this.ws.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(envelope));
+    return true;
   }
 
   send(type: string, data: unknown, extra: Partial<Envelope> = {}) {
-    this.raw({ v: PROTOCOL_VERSION, type, ...extra, data });
+    return this.raw({ v: PROTOCOL_VERSION, type, ...extra, data });
   }
 
   request<T>(type: string, data: unknown, extra: Partial<Envelope> = {}, timeoutMs = 10000): Promise<T> {
+    if (!this.connected) return Promise.reject(new RealtimeError('closed'));
     const id = `c-${this.next++}`;
     return new Promise<T>((resolve, reject) => {
       const timer = window.setTimeout(() => {
@@ -227,7 +234,8 @@ export class Realtime {
   bye() {
     this.closedByUs = true;
     this.raw({ v: PROTOCOL_VERSION, type: 'bye', data: {} });
-    window.setTimeout(() => this.ws.close(1000), 200);
+    const ws = this.ws;
+    window.setTimeout(() => ws.close(1000), 200);
   }
 
   get connected(): boolean {

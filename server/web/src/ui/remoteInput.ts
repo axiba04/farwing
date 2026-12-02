@@ -51,7 +51,7 @@ export function useRemoteInput({
   useEffect(() => {
     const el = stage.current;
     if (!active || !el) return;
-    const input = () => viewer.current?.input;
+    const input = () => (viewer.current?.acceptingInput ? viewer.current.input : undefined);
     const locked = () => document.pointerLockElement === el;
     const localControl = (target: EventTarget | null) =>
       !locked() && target instanceof Element && !!target.closest('button, a, input, select, textarea, [role="button"]');
@@ -81,12 +81,13 @@ export function useRemoteInput({
 
     // Keyboard ---------------------------------------------------------------
     const key = (e: KeyboardEvent) => {
+      if (localControl(e.target)) return;
       if (input()?.key(e, e.type === 'keydown')) {
         e.preventDefault();
         e.stopPropagation();
       }
     };
-    const releaseAll = () => input()?.releaseAll();
+    const releaseAll = () => viewer.current?.input.releaseAll();
     const visibility = () => document.visibilityState === 'hidden' && releaseAll();
 
     // Real touch contacts and pen samples --------------------------------------

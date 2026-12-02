@@ -1,9 +1,19 @@
 // Folder transfer helpers: paths, the folder upload message and the ZIP
 // fallback for folder downloads.
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { hex } from '../lib/encoding';
-import { folderSelection, safePath, uniquePaths, uploadMessage } from '../lib/files';
-import { Fields } from '../lib/pb';
+import {
+  FileTransfer,
+  TRANSFER_IDLE_MS,
+  folderSelection,
+  safePath,
+  saveTarget,
+  uniquePaths,
+  uploadMessage,
+} from '../lib/files';
+import { INITIAL_CREDIT } from '../lib/fpp';
+import { Fields, Writer } from '../lib/pb';
+import type { PeerIo } from '../lib/peerio';
 import { crc32, ZipWriter } from '../lib/zip';
 
 describe('paths', () => {
@@ -82,5 +92,80 @@ describe('zip', () => {
       hex(new Uint8Array(new Uint32Array([crc32(new TextEncoder().encode('hello world'))]).buffer)),
     );
     expect(view.getUint32(second + 22, true)).toBe(11);
+  });
+});
+
+describe('transfer lifecycle', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function setup(first: Uint8Array, second: Uint8Array) {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', globalThis);
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second)
+      .mockResolvedValue(new Uint8Array());
+    const io = {
+      request,
+      push: vi.fn(),
+      reply: vi.fn(),
+      replyError: vi.fn(),
+      bulk: vi.fn().mockResolvedValue(undefined),
+    } satisfies PeerIo;
+    const transfer = vi.fn();
+    return { files: new FileTransfer(io, { transfer }), io, transfer };
+  }
+
+  const response = (tag: number, payload = new Writer()) => new Writer().message(tag, payload).finish();
+
+  test.each([1, INITIAL_CREDIT + 1])(
+    'upload stops if file completion or new credit never arrives (%d bytes)',
+    async (size) => {
+      const { files, io, transfer } = setup(response(23), response(21));
+      const upload = files.uploadFiles([new File([new Uint8Array(size)], 'upload.bin')], 'C:\\');
+      const outcome = expect(upload).rejects.toMatchObject({ reason: 'timeout' });
+      await vi.advanceTimersByTimeAsync(TRANSFER_IDLE_MS);
+      await outcome;
+      expect(transfer).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'failed' }));
+      expect(io.request).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  test.each(['timeout', 'cancelled'])('an interrupted download aborts its local write (%s)', async (reason) => {
+    const { files, transfer } = setup(
+      response(24, new Writer().message(3, new Writer().string(1, 'item').int(2, 1))),
+      response(25),
+    );
+    const target = {
+      entry: vi.fn(),
+      write: vi.fn(),
+      finish: vi.fn(),
+      close: vi.fn(),
+      abort: vi.fn().mockResolvedValue(undefined),
+    };
+    const outcome = expect(files.download('path', 'item', target)).rejects.toMatchObject({ reason });
+    await vi.advanceTimersByTimeAsync(0);
+    if (reason === 'cancelled') await files.cancel(1);
+    else await vi.advanceTimersByTimeAsync(TRANSFER_IDLE_MS);
+    await outcome;
+    expect(target.abort).toHaveBeenCalledTimes(1);
+    expect(target.close).not.toHaveBeenCalled();
+    expect(transfer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ state: reason === 'timeout' ? 'failed' : 'cancelled' }),
+    );
+  });
+
+  test('cancelled streaming download preserves an existing zero-byte file', async () => {
+    const writable = { write: vi.fn(), close: vi.fn(), abort: vi.fn().mockResolvedValue(undefined) };
+    const oldEmptyFile = { createWritable: async () => writable, getFile: async () => ({ size: 0 }), remove: vi.fn() };
+    vi.stubGlobal('window', { showSaveFilePicker: async () => oldEmptyFile });
+    const target = await saveTarget('already exists.txt', 1);
+    await target?.abort();
+    expect(writable.abort).toHaveBeenCalledTimes(1);
+    expect(oldEmptyFile.remove).not.toHaveBeenCalled();
   });
 });

@@ -1466,7 +1466,7 @@ html[lang='en'] .caps-group {
     transform 0.2s ease,
     opacity 0.2s ease;
 }
-.viewer:fullscreen .viewer-bar {
+.viewer.toolbar-auto .viewer-bar {
   position: absolute;
   left: 0;
   right: 0;
@@ -1475,9 +1475,26 @@ html[lang='en'] .caps-group {
 .viewer.bar-hidden .viewer-bar {
   transform: translateY(-100%);
   opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
-.viewer.bar-hidden {
-  cursor: none;
+.viewer-bar-handle {
+  position: absolute;
+  z-index: 11;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 56px;
+  height: 8px;
+  border: 0;
+  border-radius: 0 0 6px 6px;
+  background: rgba(123, 159, 208, 0.72);
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .viewer-bar-handle {
+    height: 18px;
+  }
 }
 .viewer-title {
   min-width: 0;
@@ -1515,6 +1532,11 @@ html[lang='en'] .caps-group {
 }
 .tool:disabled {
   cursor: default;
+}
+.tool.attention {
+  color: #f1c16b;
+  background: rgba(190, 130, 35, 0.19);
+  box-shadow: inset 0 0 0 1px rgba(241, 193, 107, 0.48);
 }
 .tool-text {
   font-size: 13px;
@@ -1646,9 +1668,6 @@ html[lang='en'] .caps-group {
 .viewer-hint {
   top: 16px;
   font-size: 13px;
-}
-.unmute-hint.copy-hint {
-  bottom: 70px;
 }
 .perf-overlay {
   position: absolute;
@@ -1995,10 +2014,10 @@ html[lang='en'] .caps-group {
   font-size: 16px;
   font-weight: 600;
 }
-.unmute-hint {
+.copy-hint {
   position: absolute;
   left: 50%;
-  bottom: 24px;
+  bottom: 70px;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
@@ -2010,6 +2029,22 @@ html[lang='en'] .caps-group {
   color: var(--text);
   font: inherit;
   cursor: pointer;
+}
+.picture-recovery {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(16, 20, 26, 0.95);
 }
 .viewer-banner {
   position: absolute;
@@ -2086,9 +2121,6 @@ html[lang='en'] .caps-group {
   .viewer-bar {
     flex-wrap: wrap;
     row-gap: 2px;
-  }
-  .viewer:not(:fullscreen) .viewer-bar {
-    position: relative;
   }
   .viewer-title {
     flex-basis: calc(100% - 50px);

@@ -30,6 +30,7 @@ export interface Listing {
 export const DEFAULT_DIR = ':/Default';
 
 const REQUEST_TIMEOUT_MS = 60_000;
+export const TRANSFER_IDLE_MS = 30_000;
 const DOWNLOAD_WINDOW = 16 * 1024 * 1024;
 const READ_BLOCK = 2 * 1024 * 1024;
 const WHOLE_TRANSFER = 0xffffffff;
@@ -197,19 +198,23 @@ export interface UploadEntry {
   file?: File;
 }
 
-interface UploadState {
+interface TransferState {
   info: TransferInfo;
-  key: string;
-  credit: number;
-  pending: Set<number>;
+  abort: AbortController;
+  idleTimer?: number;
   wake?: () => void;
   settle?: (error?: Error) => void;
   failed?: Error;
   cancelled: boolean;
 }
 
-interface DownloadState {
-  info: TransferInfo;
+interface UploadState extends TransferState {
+  key: string;
+  credit: number;
+  pending: Set<number>;
+}
+
+interface DownloadState extends TransferState {
   target: DownloadTarget;
   items: ManifestItem[];
   /// The entry being written, -1 before the first.
@@ -217,10 +222,7 @@ interface DownloadState {
   delivered: number;
   granted: number;
   chain: Promise<void>;
-  settle?: (error?: Error) => void;
-  failed?: Error;
   finished: boolean;
-  cancelled: boolean;
 }
 
 export interface FileEvents {
@@ -250,9 +252,9 @@ export class FileTransfer {
     this.events.transfer?.({ ...info });
   }
 
-  private async call(body: Uint8Array): Promise<Uint8Array> {
+  private async call(body: Uint8Array, signal?: AbortSignal): Promise<Uint8Array> {
     try {
-      return await this.io.request(fpp.Type.FILE, body, REQUEST_TIMEOUT_MS);
+      return await this.io.request(fpp.Type.FILE, body, REQUEST_TIMEOUT_MS, signal);
     } catch (error) {
       if (error instanceof PeerRequestError) {
         throw new FileError(
@@ -262,6 +264,27 @@ export class FileTransfer {
       }
       throw error;
     }
+  }
+
+  private progress(state: TransferState) {
+    window.clearTimeout(state.idleTimer);
+    if (state.abort.signal.aborted) return;
+    state.idleTimer = window.setTimeout(() => {
+      const error = new FileError('timeout');
+      state.failed = error;
+      this.interrupt(state, error);
+    }, TRANSFER_IDLE_MS);
+  }
+
+  private interrupt(state: TransferState, error: Error) {
+    window.clearTimeout(state.idleTimer);
+    state.abort.abort(error);
+    state.wake?.();
+    state.settle?.(error);
+  }
+
+  private cancelRemote(id: number, key = '') {
+    return this.io.request(fpp.Type.FILE, cancelMessage(id, key, true)).catch(() => undefined);
   }
 
   async list(path: string): Promise<Listing> {
@@ -297,6 +320,7 @@ export class FileTransfer {
     const files = entries.filter((e) => e.file).length;
     const total = entries.reduce((n, e) => n + (e.file?.size ?? 0), 0);
     const state: UploadState = {
+      abort: new AbortController(),
       info: {
         id,
         direction: 'up',
@@ -319,7 +343,8 @@ export class FileTransfer {
         mtimeNs: BigInt(e.file?.lastModified ?? 0) * 1_000_000n,
         dir: !e.file,
       }));
-      const plan = reply(await this.call(uploadMessage(id, dir, items, state.key, top)), 23);
+      const signal = state.abort.signal;
+      const plan = reply(await this.call(uploadMessage(id, dir, items, state.key, top), signal), 23);
       const skip = plan.messages(2).map((p) => p.bool(3));
       for (let i = 0; i < entries.length; i++) if (!skip[i]) state.pending.add(i);
       const done = new Promise<void>((resolve, reject) => {
@@ -333,9 +358,11 @@ export class FileTransfer {
             id,
             entries.map(() => 0n),
           ),
+          signal,
         ),
         21,
       );
+      this.progress(state);
       let sent = 0;
       for (let i = 0; i < entries.length; i++) {
         const file = entries[i].file;
@@ -360,8 +387,8 @@ export class FileTransfer {
           while (sent + data.length > state.credit && !state.cancelled && !state.failed) {
             await new Promise<void>((resolve) => {
               state.wake = resolve;
-              window.setTimeout(resolve, 5000);
             });
+            state.wake = undefined;
           }
           if (state.cancelled || state.failed) break;
           await this.io.bulk(
@@ -374,24 +401,30 @@ export class FileTransfer {
               last: end >= size,
               entry: i,
             }),
+            signal,
           );
           sent += data.length;
           offset = end;
           state.info.done += data.length;
           this.report(state.info);
+          if (data.length) this.progress(state);
         } while (offset < size);
       }
       if (state.failed) throw state.failed;
       if (state.cancelled) throw new FileError('cancelled');
       if (state.pending.size) await done;
+      signal.throwIfAborted();
       state.info.state = 'done';
       this.report(state.info);
     } catch (error) {
+      if (!state.cancelled && !state.abort.signal.aborted) this.interrupt(state, error as Error);
+      if (!state.cancelled) void this.cancelRemote(id, state.key);
       state.info.state = state.cancelled ? 'cancelled' : 'failed';
       state.info.error = (error as Error).message;
       this.report(state.info);
       throw error;
     } finally {
+      window.clearTimeout(state.idleTimer);
       this.uploads.delete(id);
     }
   }
@@ -400,6 +433,7 @@ export class FileTransfer {
   async download(path: string, name: string, target: DownloadTarget): Promise<void> {
     const id = this.id();
     const state: DownloadState = {
+      abort: new AbortController(),
       info: { id, direction: 'down', name, total: 0, done: 0, state: 'running' },
       target,
       items: [],
@@ -419,7 +453,8 @@ export class FileTransfer {
       });
       // Settled early when a step before the wait fails.
       done.catch(() => undefined);
-      const manifest = reply(await this.call(downloadMessage(id, [path])), 24);
+      const signal = state.abort.signal;
+      const manifest = reply(await this.call(downloadMessage(id, [path]), signal), 24);
       state.items = manifest.messages(3).map((m) => ({
         path: m.string(1),
         size: Number(m.big(2)),
@@ -428,21 +463,27 @@ export class FileTransfer {
       }));
       state.info.total = state.items.reduce((n, i) => n + i.size, 0);
       this.report(state.info);
-      reply(await this.call(downloadStartMessage(id, state.items.length)), 25);
+      this.progress(state);
+      reply(await this.call(downloadStartMessage(id, state.items.length), signal), 25);
       if (state.items.length) await done;
       await state.chain;
       if (state.failed) throw state.failed;
+      signal.throwIfAborted();
+      window.clearTimeout(state.idleTimer);
       await target.close();
       state.info.state = 'done';
       state.info.done = state.info.total;
       this.report(state.info);
     } catch (error) {
+      if (!state.cancelled && !state.abort.signal.aborted) this.interrupt(state, error as Error);
+      if (!state.cancelled) void this.cancelRemote(id);
       await target.abort().catch(() => undefined);
       state.info.state = state.cancelled ? 'cancelled' : 'failed';
       state.info.error = (error as Error).message;
       this.report(state.info);
       throw error;
     } finally {
+      window.clearTimeout(state.idleTimer);
       this.downloads.delete(id);
     }
   }
@@ -451,16 +492,15 @@ export class FileTransfer {
     const up = this.uploads.get(id);
     if (up) {
       up.cancelled = true;
-      up.wake?.();
-      up.settle?.(new FileError('cancelled'));
-      await this.io.request(fpp.Type.FILE, cancelMessage(id, up.key, true)).catch(() => undefined);
+      this.interrupt(up, new FileError('cancelled'));
+      await this.cancelRemote(id, up.key);
       return;
     }
     const down = this.downloads.get(id);
     if (down) {
       down.cancelled = true;
-      down.settle?.(new FileError('cancelled'));
-      await this.io.request(fpp.Type.FILE, cancelMessage(id, '', true)).catch(() => undefined);
+      this.interrupt(down, new FileError('cancelled'));
+      await this.cancelRemote(id);
     }
   }
 
@@ -479,10 +519,9 @@ export class FileTransfer {
     if (up) {
       if (error) {
         up.failed = error;
-        up.wake?.();
-        up.settle?.(error);
+        this.interrupt(up, error);
       } else {
-        up.pending.delete(entry);
+        if (up.pending.delete(entry)) this.progress(up);
         if (!up.pending.size) up.settle?.();
       }
       return;
@@ -490,7 +529,7 @@ export class FileTransfer {
     const down = this.downloads.get(id);
     if (down && (error || entry === WHOLE_TRANSFER)) {
       down.failed = error ?? new FileError('protocol');
-      down.settle?.(down.failed);
+      this.interrupt(down, down.failed);
     }
   }
 
@@ -506,27 +545,38 @@ export class FileTransfer {
         if (c.entry !== down.current) {
           down.current = c.entry;
           await down.target.entry(item);
+          down.abort.signal.throwIfAborted();
         }
         if (data.length) await down.target.write(data);
+        down.abort.signal.throwIfAborted();
         if (c.last) await down.target.finish();
       } catch (error) {
+        if (down.abort.signal.aborted) return;
         down.failed =
           error instanceof FileError
             ? error
             : new FileError('io', t().viewer.files.saveFailed((error as Error).message));
-        down.settle?.(down.failed);
-        void this.cancel(c.stream);
+        this.interrupt(down, down.failed);
         return;
       }
+      if (down.abort.signal.aborted) return;
+      if (data.length || c.last) this.progress(down);
       down.delivered += data.length;
       down.info.done = down.delivered;
       this.report(down.info);
       if (down.delivered + DOWNLOAD_WINDOW - down.granted >= DOWNLOAD_WINDOW / 4) {
         down.granted = down.delivered + DOWNLOAD_WINDOW;
-        void this.io.bulk(
-          fpp.Type.FLOW,
-          fpp.flow({ stream: c.stream, credit: BigInt(down.granted), kind: fpp.TransferKind.FILE }),
-        );
+        void this.io
+          .bulk(
+            fpp.Type.FLOW,
+            fpp.flow({ stream: c.stream, credit: BigInt(down.granted), kind: fpp.TransferKind.FILE }),
+            down.abort.signal,
+          )
+          .catch((error: Error) => {
+            if (down.abort.signal.aborted) return;
+            down.failed = error;
+            this.interrupt(down, error);
+          });
       }
       if (c.last && c.entry + 1 >= down.items.length) {
         down.finished = true;
@@ -538,7 +588,10 @@ export class FileTransfer {
   onFlow(f: fpp.FlowCredit) {
     const up = this.uploads.get(f.stream);
     if (!up) return;
-    up.credit = Math.max(up.credit, Number(f.credit));
+    const credit = Number(f.credit);
+    if (credit <= up.credit || up.abort.signal.aborted) return;
+    up.credit = credit;
+    this.progress(up);
     up.wake?.();
   }
 
@@ -547,12 +600,11 @@ export class FileTransfer {
     const error = new FileError('protocol', t().viewer.peer.closed);
     for (const up of this.uploads.values()) {
       up.failed = error;
-      up.wake?.();
-      up.settle?.(error);
+      this.interrupt(up, error);
     }
     for (const down of this.downloads.values()) {
       down.failed = error;
-      down.settle?.(error);
+      this.interrupt(down, error);
     }
   }
 }
@@ -621,12 +673,9 @@ export async function saveTarget(name: string, size: number): Promise<DownloadSi
       return {
         write: (data) => writable.write(data as Uint8Array<ArrayBuffer>),
         close: () => writable.close(),
-        abort: async () => {
-          await writable.abort();
-          // The picker made the file: an unfinished download leaves none
-          // (only an empty file goes, never what was there before).
-          if ((await handle.getFile()).size === 0) await handle.remove?.().catch(() => undefined);
-        },
+        // The picker may have selected a pre-existing empty file. Only
+        // discard the staging writes, never remove the chosen handle.
+        abort: () => writable.abort(),
       };
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return undefined;
