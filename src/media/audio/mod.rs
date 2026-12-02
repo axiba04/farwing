@@ -1,5 +1,6 @@
 //! One receive-only audio output per connection, shared by all its windows.
 pub(crate) mod dsp;
+pub(crate) mod echo;
 pub(crate) mod encoder;
 pub(crate) mod mix;
 pub(crate) mod neteq;
@@ -71,14 +72,21 @@ impl OutputStatus {
 /// A callback from a retired stream can only fail its own stream.
 #[derive(Default)]
 struct OutputHealth {
+    generation: u64,
+    retired: AtomicBool,
     error: OnceLock<String>,
     first_callback: OnceLock<Instant>,
     sustained: AtomicBool,
 }
 
 impl OutputHealth {
+    fn is_current(&self, shared: &Shared) -> bool {
+        !self.retired.load(Ordering::Acquire)
+            && self.generation == shared.generation.load(Ordering::Acquire)
+    }
+
     fn report(&self, shared: &Shared, message: String) {
-        if self.error.set(message).is_ok() {
+        if self.is_current(shared) && self.error.set(message).is_ok() {
             shared.notify_output();
         }
     }
@@ -149,6 +157,9 @@ struct Shared {
     cinema: AtomicBool,
     /// The voice mix survives replacement of the device renderer.
     voices: Mutex<mix::Voices>,
+    /// The call output: what it plays goes to this device's loopback
+    /// captures to take out (`chat-design.md` §9.3).
+    call: AtomicBool,
 }
 
 /// Cinema-mode playout buffers. Video waits this long after its expected
@@ -266,9 +277,16 @@ impl AudioPlayback {
                 preference_updates: tokio::sync::watch::channel(None).0,
                 cinema: AtomicBool::new(false),
                 voices: Mutex::default(),
+                call: AtomicBool::new(false),
             }),
             worker: Mutex::new(None),
         }))
+    }
+
+    /// This output plays a call: its sound is published for this device's
+    /// loopback captures to take out.
+    pub(crate) fn publish_call_sound(&self) {
+        self.0.shared.call.store(true, Ordering::Release);
     }
 
     /// Cinema mode for this session's audio and video playout.
@@ -689,6 +707,9 @@ impl Drop for Engine {
 }
 struct Renderer {
     engine: Engine,
+    /// Where the call's blocks go, with this callback's output gain.
+    published: Option<&'static crate::platform::windows::call_sound::Writer>,
+    gain: f32,
     resampler: Option<dsp::Resampler>,
     input: [f32; BLOCK * 2],
     input_offset: usize,
@@ -704,8 +725,15 @@ impl Renderer {
             "{}",
             (crate::i18n::t().session.audio_output_rate_unsupported)(rate)
         );
+        let published = if shared.call.load(Ordering::Acquire) {
+            crate::platform::windows::call_sound::writer()
+        } else {
+            None
+        };
         Ok(Self {
             engine: Engine::new(shared)?,
+            published,
+            gain: 1.0,
             resampler: if rate == RATE {
                 None
             } else {
@@ -719,11 +747,16 @@ impl Renderer {
         })
     }
 
-    fn next(&mut self) -> Result<[f32; 2]> {
+    fn next(&mut self, health: &OutputHealth) -> Result<[f32; 2]> {
         while self.output_offset == self.output_len {
             if self.input_offset == self.input.len() {
                 self.engine.block(&mut self.input)?;
                 self.input_offset = 0;
+                if let Some(writer) = self.published
+                    && health.is_current(&self.engine.shared)
+                {
+                    writer.push(&self.input, self.gain);
+                }
             }
             if let Some(resampler) = self.resampler.as_mut() {
                 let (used, written) =
@@ -745,6 +778,30 @@ impl Renderer {
         self.output_offset += 2;
         Ok(pair)
     }
+
+    /// 48 kHz frames produced but not yet handed to the device.
+    fn unconsumed(&self) -> u64 {
+        ((self.input.len() - self.input_offset) / 2) as u64
+    }
+}
+
+/// An open output stream and its call sound publication, when enabled.
+struct Playing {
+    stream: Option<cpal::Stream>,
+    health: Arc<OutputHealth>,
+    published: Option<&'static crate::platform::windows::call_sound::Writer>,
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        self.health.retired.store(true, Ordering::Release);
+        // WASAPI joins the callback thread when the stream is dropped. Finish
+        // any in-flight callback before ending the publication.
+        drop(self.stream.take());
+        if let Some(writer) = self.published {
+            writer.end();
+        }
+    }
 }
 
 fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
@@ -752,16 +809,22 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     config: &cpal::StreamConfig,
     shared: Arc<Shared>,
     health: Arc<OutputHealth>,
-) -> Result<cpal::Stream> {
+) -> Result<Playing> {
     let channels = config.channels as usize;
     ensure!(channels > 0, "{}", crate::i18n::t().session.audio_output_no_channels);
     let mut renderer = Renderer::new(Arc::clone(&shared), config.sample_rate)?;
+    let published = renderer.published;
     let errors = Arc::clone(&shared);
     let playback_health = Arc::clone(&health);
+    let error_health = Arc::clone(&health);
     let stream = device
         .build_output_stream(
             *config,
-            move |output: &mut [T], _info| {
+            move |output: &mut [T], info: &cpal::OutputCallbackInfo| {
+                if !playback_health.is_current(&shared) {
+                    output.fill(T::from_sample(0.0));
+                    return;
+                }
                 shared.callbacks.fetch_add(1, Ordering::Relaxed);
                 let bits = shared.settings.load(Ordering::Relaxed);
                 let gain = if bits & 256 != 0
@@ -772,13 +835,20 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                 } else {
                     (bits & 255) as f32 / 100.0
                 };
+                if let Some(writer) = renderer.published
+                    && playback_health.is_current(&shared)
+                {
+                    let time = info.timestamp().callback.duration_since(cpal::StreamInstant::ZERO);
+                    writer.anchor((time.as_nanos() / 100) as u64, renderer.unconsumed());
+                    renderer.gain = gain;
+                }
                 let mut peaks = [0.0_f32; 2];
                 let mut input_peaks = [0.0_f32; 2];
                 for frame in output.chunks_mut(channels) {
                     let pair = if playback_health.error.get().is_some() {
                         [0.0; 2]
                     } else {
-                        renderer.next().unwrap_or_else(|error| {
+                        renderer.next(&playback_health).unwrap_or_else(|error| {
                             let message = crate::i18n::t().session.audio_processing_failed;
                             playback_health.report(&shared, format!("{message}: {error:#}"));
                             [0.0; 2]
@@ -804,41 +874,52 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                         *sample = T::from_sample(value);
                     }
                 }
-                shared.input_level.record(input_peaks);
-                shared.output_level.record(peaks);
-                if !output.is_empty() && playback_health.record_callback(Instant::now()) {
-                    shared.notify_output();
+                if playback_health.is_current(&shared) {
+                    shared.input_level.record(input_peaks);
+                    shared.output_level.record(peaks);
+                    if !output.is_empty() && playback_health.record_callback(Instant::now()) {
+                        shared.notify_output();
+                    }
                 }
             },
             move |error| {
                 let message =
                     (crate::i18n::t().session.audio_output_interrupted)(&error.to_string());
-                health.report(&errors, message);
+                error_health.report(&errors, message);
             },
             None,
         )
         .context(crate::i18n::t().session.audio_output_open_failed)?;
-    stream.play().context(crate::i18n::t().session.audio_output_start_failed)?;
-    Ok(stream)
+    if let Some(writer) = published {
+        writer.begin(device.id().map(|id| id.id().to_owned()).unwrap_or_default().as_str());
+    }
+    let started = stream.play();
+    let playing = Playing {
+        stream: Some(stream),
+        health,
+        published,
+    };
+    started.context(crate::i18n::t().session.audio_output_start_failed)?;
+    Ok(playing)
 }
 
 fn open_output(
     device: &cpal::Device,
     shared: Arc<Shared>,
-    failed: Arc<OutputHealth>,
-) -> Result<cpal::Stream> {
+    health: Arc<OutputHealth>,
+) -> Result<Playing> {
     let config = device
         .default_output_config()
         .context(crate::i18n::t().session.audio_output_format_unreadable)?;
     let format = config.sample_format();
     let config = config.config();
     match format {
-        cpal::SampleFormat::F32 => build_stream::<f32>(device, &config, shared, failed),
-        cpal::SampleFormat::F64 => build_stream::<f64>(device, &config, shared, failed),
-        cpal::SampleFormat::I16 => build_stream::<i16>(device, &config, shared, failed),
-        cpal::SampleFormat::I24 => build_stream::<cpal::I24>(device, &config, shared, failed),
-        cpal::SampleFormat::I32 => build_stream::<i32>(device, &config, shared, failed),
-        cpal::SampleFormat::U16 => build_stream::<u16>(device, &config, shared, failed),
+        cpal::SampleFormat::F32 => build_stream::<f32>(device, &config, shared, health),
+        cpal::SampleFormat::F64 => build_stream::<f64>(device, &config, shared, health),
+        cpal::SampleFormat::I16 => build_stream::<i16>(device, &config, shared, health),
+        cpal::SampleFormat::I24 => build_stream::<cpal::I24>(device, &config, shared, health),
+        cpal::SampleFormat::I32 => build_stream::<i32>(device, &config, shared, health),
+        cpal::SampleFormat::U16 => build_stream::<u16>(device, &config, shared, health),
         _ => Err(anyhow!("{}", (crate::i18n::t().session.audio_output_format_unsupported)(&format.to_string()))),
     }
 }
@@ -887,7 +968,7 @@ fn output_worker(shared: Arc<Shared>) {
     }
     thread.com_initialized = true;
     let host = cpal::default_host();
-    let mut stream: Option<(cpal::Stream, Arc<OutputHealth>)> = None;
+    let mut stream: Option<Playing> = None;
     let mut current_id = None;
     let mut current_selection = None;
     let mut current_generation = 0;
@@ -922,14 +1003,17 @@ fn output_worker(shared: Arc<Shared>) {
         let now = Instant::now();
         let stream_error = stream
             .as_ref()
-            .and_then(|(_, health)| health.error.get())
+            .and_then(|playing| playing.health.error.get())
             .cloned();
         if !retry
             && !confirmed
             && stream_error.is_none()
             && stream
                 .as_ref()
-                .is_some_and(|(_, health)| health.sustained.load(Ordering::Acquire))
+                .is_some_and(|playing| {
+                    playing.health.is_current(&shared)
+                        && playing.health.sustained.load(Ordering::Acquire)
+                })
         {
             confirmed = true;
             failures = 0;
@@ -972,19 +1056,21 @@ fn output_worker(shared: Arc<Shared>) {
                 || selection != current_selection
                 || retry
                 || generation != current_generation;
+            if changed || stream_error.is_some() {
+                // End the old publication before opening a replacement, which
+                // may begin publishing to the same shared ring.
+                drop(stream.take());
+                shared.clear_levels();
+            }
             if changed {
                 failures = 0;
                 next_retry = now;
-                stream = None;
-                shared.clear_levels();
                 current_id = id;
                 current_selection = selection.clone();
                 current_generation = generation;
                 lock(&shared.status).device.clear();
             }
             if let Some(error) = stream_error {
-                stream = None;
-                shared.clear_levels();
                 if !changed {
                     failures = failures.saturating_add(1);
                 }
@@ -998,7 +1084,10 @@ fn output_worker(shared: Arc<Shared>) {
             if stream.is_none() && receiving && Instant::now() >= next_retry {
                 // Old audio collected while no output was available must not be replayed.
                 while shared.packets.pop().is_some() {}
-                let health = Arc::new(OutputHealth::default());
+                let health = Arc::new(OutputHealth {
+                    generation,
+                    ..OutputHealth::default()
+                });
                 match device.as_ref().map_or_else(
                     || {
                         Err(anyhow!(
@@ -1013,7 +1102,7 @@ fn output_worker(shared: Arc<Shared>) {
                     |device| open_output(device, Arc::clone(&shared), Arc::clone(&health)),
                 ) {
                     Ok(output) => {
-                        stream = Some((output, health));
+                        stream = Some(output);
                         confirmed = false;
                         let name = device
                             .as_ref()
@@ -1048,4 +1137,32 @@ fn output_worker(shared: Arc<Shared>) {
         peak = f32::from_bits(shared.peak.load(Ordering::Relaxed)),
         "native audio output closed"
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_callbacks_are_invalidated_by_replacement_or_source_change() {
+        let playback = AudioPlayback::new();
+        let shared = &playback.0.shared;
+        let health = Arc::new(OutputHealth::default());
+        let playing = Playing {
+            stream: None,
+            health: Arc::clone(&health),
+            published: None,
+        };
+        assert!(health.is_current(shared));
+
+        drop(playing);
+        let replacement = OutputHealth::default();
+        assert!(!health.is_current(shared));
+        assert!(replacement.is_current(shared));
+
+        shared.generation.fetch_add(1, Ordering::AcqRel);
+        assert!(!replacement.is_current(shared));
+        replacement.report(shared, "old output callback".to_owned());
+        assert!(replacement.error.get().is_none());
+    }
 }
