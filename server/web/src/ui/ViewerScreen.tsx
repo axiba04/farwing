@@ -600,6 +600,10 @@ function ViewerScreenContent({
     return () => document.removeEventListener('fullscreenchange', change);
   }, []);
   const playing0 = state === 'playing';
+  useEffect(() => {
+    // Unmounting a focused menu item can skip the toolbar's onBlur.
+    setBarFocused(bar.current?.contains(document.activeElement) ?? false);
+  }, [playing0, menuOpen]);
   const toolbarMode = viewerToolbarMode(
     playing0,
     hideBar,
@@ -711,9 +715,6 @@ function ViewerScreenContent({
 
   // Control ------------------------------------------------------------------
 
-  useEffect(() => {
-    setBarFocused(bar.current?.contains(document.activeElement) ?? false);
-  }, [playing0]);
   // Take the token once the picture plays, unless the user turned control
   // off; automatic: refused quietly when others are in the session.
   useEffect(() => {
