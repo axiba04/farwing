@@ -27,7 +27,7 @@ struct ControllerPeerState {
 enum ControllerEvent {
     case started(RealtimeJSON.SessionStarted)
     case signal(RealtimeJSON.Envelope), link(SignalingState), frame(FppFrame), hello(Fpp.Hello?), channels(Set<String>)
-    case ice(RTCIceConnectionState), candidate(RTCIceCandidate), channel(RTCDataChannel), track(RTCRtpReceiver)
+    case ice(RTCIceConnectionState), candidate(RTCIceCandidate), channel(RTCDataChannel), track(String?, RTCRtpReceiver)
     case firstFrame(Int), timeout(Int), failure(String), audio(AudioRuntimeEvent), qos(QosSnapshot)
     case forwarded(UInt32, ForwardLeg?), forwardLost(ForwardLeg)
     case pointersExpired(Int)
@@ -145,7 +145,7 @@ private final class PermissionGate: @unchecked Sendable {
             guard !channels.contains(where: { $0.label == channel.label }) else { channel.close(); return }
             if [FppChannels.CONTROL, FppChannels.SESSION, FppChannels.BULK].contains(channel.label) { let adapter = RTCDataChannelAdapter(channel); channels.append(adapter); try await transport.attach(adapter) }
             else { channel.close() }
-        case .track(let receiver): receivedTrack(receiver)
+        case .track(let mid, let receiver): receivedTrack(mid: mid, receiver: receiver)
         case .firstFrame(let epoch): if epoch == mediaEpoch { sawMedia = true; refreshState() }
         case .timeout(let revision): if revision == waitRevision, let waitPhase { try await recover(waitPhase) }
         case .failure(let reason): throw AppFailure("控制通道异常（\(reason)）")
@@ -174,7 +174,7 @@ private final class PermissionGate: @unchecked Sendable {
             mids = SdpHelper.videoTracks(answer.sdp)
             try await connection.applyRemote(RTCSessionDescription(type: .answer, sdp: answer.sdp)); remoteSet = true
             for candidate in remoteCandidates { try await add(candidate) }; remoteCandidates.removeAll()
-            for transceiver in connection.transceivers { receivedTrack(transceiver.receiver) }
+            for transceiver in connection.transceivers { receivedTrack(mid: transceiver.mid, receiver: transceiver.receiver) }
             refreshState()
         case RealtimeType.RTC_CANDIDATE:
             let message = try envelope.body(RealtimeJSON.RtcCandidate.self)
@@ -267,17 +267,21 @@ private final class PermissionGate: @unchecked Sendable {
         guard let connection, let index = Int32(exactly: candidate.sdpMlineIndex ?? 0), index >= 0 else { throw WireError.malformed("ICE m-line") }
         try await connection.addCandidate(RTCIceCandidate(sdp: candidate.candidate, sdpMLineIndex: index, sdpMid: candidate.sdpMid))
     }
-    private func receivedTrack(_ receiver: RTCRtpReceiver) {
+    private func receivedTrack(mid explicitMid: String?, receiver: RTCRtpReceiver) {
         guard let connection, let track = receiver.track else { return }
+        let transceivers = connection.transceivers
+        let matched = transceivers.first { $0.receiver.receiverId == receiver.receiverId || $0.receiver.track?.trackId == track.trackId }
+        let mid = (explicitMid?.isEmpty == false ? explicitMid : nil) ?? matched?.mid
         if let audio = track as? RTCAudioTrack {
-            if connection.transceivers.first?.receiver === receiver { desktopAudio = audio }
-            audio.isEnabled = audio === desktopAudio && forwardLeg?.audio == nil && peer.permissions.contains(Caps.AUDIO) && !peer.desktopAudioMuted
+            let firstAudioId = transceivers.first?.receiver.receiverId
+            if desktopAudio == nil || mid == "0" || (firstAudioId != nil && firstAudioId == receiver.receiverId) { desktopAudio = audio }
+            audio.isEnabled = audio.trackId == desktopAudio?.trackId && forwardLeg?.audio == nil && peer.permissions.contains(Caps.AUDIO) && !peer.desktopAudioMuted
             if audio.isEnabled { try? runtime.acquireAudio() }; return
         }
         guard let videoTrack = track as? RTCVideoTrack else { return }
-        let mid = connection.transceivers.first { $0.receiver === receiver }?.mid
-        let index = mid.flatMap { mids[$0] } ?? Int(videoTrack.trackId.replacingOccurrences(of: "video_", with: ""))
-        guard let index, (0..<5).contains(index), directTracks[index] !== videoTrack else { return }
+        let videoSlot = transceivers.filter { $0.mediaType == .video }.firstIndex { $0.receiver.receiverId == receiver.receiverId || $0.receiver.track?.trackId == videoTrack.trackId }
+        let index = mid.flatMap { mids[$0] } ?? Int(videoTrack.trackId.replacingOccurrences(of: "video_", with: "")) ?? videoSlot
+        guard let index, (0..<5).contains(index), directTracks[index]?.trackId != videoTrack.trackId else { return }
         if let old = directTracks[index], let probe = probes[index] { old.remove(probe) }
         let sink = continuation, probe = FirstFrameProbe { epoch in sink.yield(.firstFrame(epoch)) }; probe.arm(mediaEpoch)
         probes[index] = probe; directTracks[index] = videoTrack; videoTrack.add(probe); publishMedia()

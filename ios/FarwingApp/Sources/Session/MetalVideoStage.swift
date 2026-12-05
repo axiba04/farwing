@@ -89,7 +89,7 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
         private var lastTimestamp: Int64?
         var report: (Int64?) -> Void = { _ in }
         func bind(_ value: RTCVideoTrack?, screen: Int32) {
-            guard track !== value || self.screen != screen else { return }
+            guard track?.trackId != value?.trackId || self.screen != screen else { return }
             revision += 1
             if let bridge { track?.remove(bridge); bridge.close() }
             if let metal, let drawObserver, metal.delegate === drawObserver { metal.delegate = drawObserver.original }

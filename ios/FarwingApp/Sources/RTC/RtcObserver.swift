@@ -14,8 +14,8 @@ final class RtcObserver: NSObject, RTCPeerConnectionDelegate {
     func peerConnection(_ peerConnection: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) { callback(.candidate(candidate)) }
     func peerConnection(_ peerConnection: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
     func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) { callback(.channel(dataChannel)) }
-    func peerConnection(_ peerConnection: RTCPeerConnection, didStartReceivingOn transceiver: RTCRtpTransceiver) { callback(.track(transceiver.receiver)) }
-    func peerConnection(_ peerConnection: RTCPeerConnection, didAdd rtpReceiver: RTCRtpReceiver, streams: [RTCMediaStream]) { callback(.track(rtpReceiver)) }
+    func peerConnection(_ peerConnection: RTCPeerConnection, didStartReceivingOn transceiver: RTCRtpTransceiver) { callback(.track(transceiver.mid, transceiver.receiver)) }
+    func peerConnection(_ peerConnection: RTCPeerConnection, didAdd rtpReceiver: RTCRtpReceiver, streams: [RTCMediaStream]) { callback(.track(nil, rtpReceiver)) }
 }
 final class FirstFrameProbe: NSObject, RTCVideoRenderer {
     private let lock = NSLock()

@@ -101,8 +101,8 @@ enum SdpHelper {
     static func videoTracks(_ sdp: String) -> [String: Int] {
         var result: [String: Int] = [:]
         for section in sections(sdp) where section.first?.hasPrefix("m=video ") == true {
-            guard let mid = section.first(where: { $0.hasPrefix("a=mid:") }).map({ String($0.dropFirst(6)) }) else { continue }
-            let joined = section.joined(separator: "\n"), pattern = #"(?:a=msid:\S+ video_|(?:^a=|\s)msid:video_)(\d+)"#
+            guard let mid = section.first(where: { $0.hasPrefix("a=mid:") }).map({ String($0.dropFirst(6)).trimmingCharacters(in: .whitespaces) }) else { continue }
+            let joined = section.joined(separator: "\n"), pattern = #"(?:^a=msid:(?:\S+\s+)?|\smsid:(?:\S+\s+)?)video_(\d+)"#
             if let regex = try? NSRegularExpression(pattern: pattern, options: .anchorsMatchLines), let match = regex.firstMatch(in: joined, range: NSRange(joined.startIndex..., in: joined)), let range = Range(match.range(at: 1), in: joined), let track = Int(joined[range]) { result[mid] = track }
         }; return result
     }
