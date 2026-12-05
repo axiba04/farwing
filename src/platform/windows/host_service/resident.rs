@@ -287,9 +287,11 @@ fn authorize(pipe: &Pipe) -> Result<()> {
 }
 #[derive(Default)]
 struct DesktopAccess {
+    // Outer None means the logon query failed; inner None means logged out.
     granted: Option<Option<i64>>,
     attempted: Option<std::time::Instant>,
     checked: Option<std::time::Instant>,
+    last_error: String,
 }
 impl DesktopAccess {
     fn started(logon: Option<Option<i64>>, now: std::time::Instant) -> Self {
@@ -299,13 +301,14 @@ impl DesktopAccess {
             granted: logon,
             attempted: Some(now),
             checked: Some(now),
+            last_error: String::new(),
         }
     }
 
-    fn due(&self, logon: Option<i64>, now: std::time::Instant) -> bool {
+    fn due(&self, logon: Option<Option<i64>>, now: std::time::Instant) -> bool {
         self.attempted
             .is_none_or(|at| now.duration_since(at) >= Duration::from_secs(3))
-            && (self.granted != Some(logon)
+            && (logon.is_some_and(|generation| self.granted != Some(generation))
                 // Inspect the DACL for late resets, without spawning a helper
                 // when the session still grants the host access.
                 || self.checked
@@ -314,7 +317,7 @@ impl DesktopAccess {
 
     fn refresh(
         &mut self,
-        logon: Option<i64>,
+        logon: Option<Option<i64>>,
         now: std::time::Instant,
         check: impl FnOnce() -> Result<bool>,
         grant: impl FnOnce() -> Result<()>,
@@ -323,17 +326,30 @@ impl DesktopAccess {
             return Ok(());
         }
         let result = (|| {
-            if self.granted != Some(logon) || !check()? {
+            // A failed logon query still permits the periodic DACL check.
+            // Only a known changed generation forces a helper without a check.
+            if logon.is_some_and(|generation| self.granted != Some(generation)) || !check()? {
                 grant()?;
             }
             Ok(())
         })();
         self.attempted = Some(now);
         if result.is_ok() {
-            self.granted = Some(logon);
+            if logon.is_some() {
+                self.granted = logon;
+            }
             self.checked = Some(now);
+            self.last_error.clear();
         }
         result
+    }
+
+    fn new_error(&mut self, error: String) -> Option<&str> {
+        if self.last_error == error {
+            return None;
+        }
+        self.last_error = error;
+        Some(&self.last_error)
     }
 }
 
@@ -349,15 +365,15 @@ mod desktop_access_tests {
         let grants = std::cell::Cell::new(0);
         let grant = || { grants.set(grants.get() + 1); Ok(()) };
         let logon = start + Duration::from_secs(3);
-        access.refresh(Some(10), logon, || panic!("changed logon"), grant).unwrap();
+        access.refresh(Some(Some(10)), logon, || panic!("changed logon"), grant).unwrap();
         assert_eq!(grants.get(), 1);
         // Lock/unlock leaves the logon generation unchanged.
         let unlocked = logon + Duration::from_secs(3);
-        access.refresh(Some(10), unlocked, || panic!("unchanged logon"), grant).unwrap();
+        access.refresh(Some(Some(10)), unlocked, || panic!("unchanged logon"), grant).unwrap();
         assert_eq!(grants.get(), 1);
         // Also detect a same-session re-logon even if logout was not observed.
-        access.refresh(Some(20), unlocked, || panic!("changed logon"), grant).unwrap();
-        access.refresh(None, unlocked + Duration::from_secs(3), || panic!("logout"), grant).unwrap();
+        access.refresh(Some(Some(20)), unlocked, || panic!("changed logon"), grant).unwrap();
+        access.refresh(Some(None), unlocked + Duration::from_secs(3), || panic!("logout"), grant).unwrap();
         assert_eq!(grants.get(), 3);
     }
 
@@ -366,11 +382,11 @@ mod desktop_access_tests {
         let start = Instant::now();
         for logon in [None, Some(10)] {
             let mut access = DesktopAccess::started(Some(logon), start);
-            access.refresh(logon, start, || panic!("startup already granted"), || panic!("duplicate helper")).unwrap();
+            access.refresh(Some(logon), start, || panic!("startup already granted"), || panic!("duplicate helper")).unwrap();
             let checks = std::cell::Cell::new(0);
             // An entire day of periodic checks creates no helper processes.
             for check in 1..=2880 {
-                access.refresh(logon, start + Duration::from_secs(check * 30), || {
+                access.refresh(Some(logon), start + Duration::from_secs(check * 30), || {
                     checks.set(checks.get() + 1);
                     Ok(true)
                 }, || panic!("healthy ACL")).unwrap();
@@ -378,8 +394,8 @@ mod desktop_access_tests {
             assert_eq!(checks.get(), 2880);
         }
         let mut unknown = DesktopAccess::started(None, start);
-        unknown.refresh(Some(10), start, || panic!(), || panic!("duplicate helper")).unwrap();
-        assert!(unknown.due(Some(10), start + Duration::from_secs(3)));
+        unknown.refresh(Some(Some(10)), start, || panic!(), || panic!("duplicate helper")).unwrap();
+        assert!(unknown.due(Some(Some(10)), start + Duration::from_secs(3)));
     }
 
     #[test]
@@ -387,11 +403,11 @@ mod desktop_access_tests {
         let start = Instant::now();
         let mut access = DesktopAccess::started(Some(None), start);
         let changed = start + Duration::from_secs(3);
-        assert!(access.refresh(Some(10), changed, || panic!(), || anyhow::bail!("grant failed")).is_err());
-        assert!(!access.due(Some(10), changed + Duration::from_secs(2)));
+        assert!(access.refresh(Some(Some(10)), changed, || panic!(), || anyhow::bail!("grant failed")).is_err());
+        assert!(!access.due(Some(Some(10)), changed + Duration::from_secs(2)));
         let retry = changed + Duration::from_secs(3);
-        access.refresh(Some(10), retry, || panic!(), || Ok(())).unwrap();
-        assert!(!access.due(Some(10), retry + Duration::from_secs(29)));
+        access.refresh(Some(Some(10)), retry, || panic!(), || Ok(())).unwrap();
+        assert!(!access.due(Some(Some(10)), retry + Duration::from_secs(29)));
     }
 
     #[test]
@@ -399,14 +415,72 @@ mod desktop_access_tests {
         let start = Instant::now();
         let mut access = DesktopAccess::started(Some(Some(10)), start);
         let later = start + Duration::from_secs(30);
-        assert!(access.refresh(Some(10), later, || anyhow::bail!("query failed"), || panic!("unknown ACL")).is_err());
-        assert!(!access.due(Some(10), later + Duration::from_secs(2)));
+        assert!(access.refresh(Some(Some(10)), later, || anyhow::bail!("query failed"), || panic!("unknown ACL")).is_err());
+        assert!(!access.due(Some(Some(10)), later + Duration::from_secs(2)));
         let grants = std::cell::Cell::new(0);
-        access.refresh(Some(10), later + Duration::from_secs(3), || Ok(false), || {
+        access.refresh(Some(Some(10)), later + Duration::from_secs(3), || Ok(false), || {
             grants.set(grants.get() + 1);
             Ok(())
         }).unwrap();
         assert_eq!(grants.get(), 1);
+    }
+
+    #[test]
+    fn failed_logon_queries_still_inspect_healthy_acls_without_helpers() {
+        let start = Instant::now();
+        for observed in [None, Some(None), Some(Some(10))] {
+            let mut access = DesktopAccess::started(observed, start);
+            access.refresh(None, start, || panic!("startup already granted"), || panic!()).unwrap();
+            let checks = std::cell::Cell::new(0);
+            for tick in 1..=86400 {
+                access.refresh(None, start + Duration::from_secs(tick), || {
+                    checks.set(checks.get() + 1);
+                    Ok(true)
+                }, || panic!("healthy ACL")).unwrap();
+            }
+            assert_eq!(checks.get(), 2880);
+            assert_eq!(access.granted, observed);
+        }
+    }
+
+    #[test]
+    fn unknown_logon_repairs_missing_acls_and_preserves_generation_detection() {
+        let start = Instant::now();
+        let mut access = DesktopAccess::started(Some(Some(10)), start);
+        let later = start + Duration::from_secs(30);
+        assert!(access.refresh(None, later, || anyhow::bail!("DACL query failed"), || panic!()).is_err());
+        assert!(!access.due(None, later + Duration::from_secs(2)));
+        let grants = std::cell::Cell::new(0);
+        let grant = || { grants.set(grants.get() + 1); Ok(()) };
+        access.refresh(None, later + Duration::from_secs(3), || Ok(false), grant).unwrap();
+        assert_eq!(grants.get(), 1);
+        assert_eq!(access.granted, Some(Some(10)));
+        assert!(!access.due(None, later + Duration::from_secs(32)));
+        // Once WTS answers again, a new logon must still refresh all desktops.
+        access.refresh(Some(Some(20)), later + Duration::from_secs(6), || panic!("new logon"), grant).unwrap();
+        assert_eq!(grants.get(), 2);
+        assert_eq!(access.granted, Some(Some(20)));
+    }
+
+    #[test]
+    fn repeated_refresh_errors_stay_suppressed_until_an_actual_success() {
+        let start = Instant::now();
+        let mut access = DesktopAccess::started(Some(Some(10)), start);
+        let later = start + Duration::from_secs(30);
+        for offset in [0, 3] {
+            let error = access.refresh(None, later + Duration::from_secs(offset),
+                || anyhow::bail!("DACL query failed"), || panic!()).unwrap_err();
+            assert_eq!(access.new_error(format!("{error:#}")).is_some(), offset == 0);
+            // A skipped poll is not a successful repair and must not clear it.
+            access.refresh(None, later + Duration::from_secs(offset + 1), || panic!(), || panic!()).unwrap();
+            assert!(access.new_error(format!("{error:#}")).is_none());
+        }
+        assert!(access.new_error("different failure".into()).is_some());
+        assert!(access.new_error("different failure".into()).is_none());
+        access.refresh(None, later + Duration::from_secs(6), || Ok(true), || panic!()).unwrap();
+        let error = access.refresh(None, later + Duration::from_secs(36),
+            || anyhow::bail!("different failure"), || panic!()).unwrap_err();
+        assert!(access.new_error(format!("{error:#}")).is_some());
     }
 }
 
@@ -488,15 +562,17 @@ pub(crate) fn supervise(running: impl Fn() -> bool + Sync) -> Result<()> {
                         }
                     }
                 }
-                if as_service && child.is_some()
-                    && let Ok(logon) = process::logon(session)
-                {
+                if as_service && child.is_some() {
                     if let Err(error) = desktop_access.refresh(
-                        logon,
+                        process::logon(session).ok(),
                         std::time::Instant::now(),
                         || process::desktop_access_granted(session),
-                        || process::Agent::refresh_desktop_access(session),
-                    ) {
+                        || {
+                            process::Agent::refresh_desktop_access(session)?;
+                            tracing::info!(session, "background host admitted to the session again after a logon");
+                            Ok(())
+                        },
+                    ) && let Some(error) = desktop_access.new_error(format!("{error:#}")) {
                         tracing::warn!(%error, session, "resident desktop access refresh deferred");
                     }
                 }

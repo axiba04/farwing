@@ -160,6 +160,9 @@ struct Shared {
     /// The call output: what it plays goes to this device's loopback
     /// captures to take out (`chat-design.md` §9.3).
     call: AtomicBool,
+    /// The volume mixer muted this process's sound on the output: the
+    /// published call is silent then, as the loopback is.
+    session_muted: AtomicBool,
 }
 
 /// Cinema-mode playout buffers. Video waits this long after its expected
@@ -278,6 +281,7 @@ impl AudioPlayback {
                 cinema: AtomicBool::new(false),
                 voices: Mutex::default(),
                 call: AtomicBool::new(false),
+                session_muted: AtomicBool::new(false),
             }),
             worker: Mutex::new(None),
         }))
@@ -840,7 +844,7 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                 {
                     let time = info.timestamp().callback.duration_since(cpal::StreamInstant::ZERO);
                     writer.anchor((time.as_nanos() / 100) as u64, renderer.unconsumed());
-                    renderer.gain = gain;
+                    renderer.gain = if shared.session_muted.load(Ordering::Relaxed) { 0.0 } else { gain };
                 }
                 let mut peaks = [0.0_f32; 2];
                 let mut input_peaks = [0.0_f32; 2];
@@ -952,6 +956,47 @@ impl Drop for OutputThread<'_> {
     }
 }
 
+/// This process's default audio session on output `id` (the one its streams
+/// join): named for the volume mixer, and its volume control.
+fn mixer_session(id: &str) -> Option<windows::Win32::Media::Audio::ISimpleAudioVolume> {
+    use windows::Win32::Media::Audio::{IAudioSessionManager, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows::core::HSTRING;
+    // SAFETY: plain COM calls on interfaces this function holds.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator.GetDevice(&HSTRING::from(id)).ok()?;
+        let manager: IAudioSessionManager = device.Activate(CLSCTX_ALL, None).ok()?;
+        if let Ok(control) = manager.GetAudioSessionControl(None, 0) {
+            let _ = control.SetDisplayName(&HSTRING::from(crate::product::PRODUCT_NAME), std::ptr::null());
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = control.SetIconPath(&HSTRING::from(format!("{},0", exe.display())), std::ptr::null());
+            }
+        }
+        manager.GetSimpleAudioVolume(None, 0).ok()
+    }
+}
+
+/// Sets this process's mixer volume and mute on output `id` (`dev call-sound`).
+pub(crate) fn set_mixer(id: &str, volume: f32, mute: bool) {
+    use windows::Win32::Foundation::{S_FALSE, S_OK};
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+
+    // SAFETY: COM for the calling thread.
+    let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    if let Some(session) = mixer_session(id) {
+        // SAFETY: plain calls on the session's volume control.
+        unsafe {
+            let _ = session.SetMasterVolume(volume, std::ptr::null());
+            let _ = session.SetMute(mute, std::ptr::null());
+        }
+    }
+    if initialized == S_OK || initialized == S_FALSE {
+        // SAFETY: release only our successful initialization, after the session.
+        unsafe { CoUninitialize() };
+    }
+}
+
 fn output_worker(shared: Arc<Shared>) {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
@@ -969,6 +1014,10 @@ fn output_worker(shared: Arc<Shared>) {
     thread.com_initialized = true;
     let host = cpal::default_host();
     let mut stream: Option<Playing> = None;
+    // This process's session on the open output, as the volume mixer sets
+    // it, and the slider last seen.
+    let mut session: Option<windows::Win32::Media::Audio::ISimpleAudioVolume> = None;
+    let mut slider: Option<f32> = None;
     let mut current_id = None;
     let mut current_selection = None;
     let mut current_generation = 0;
@@ -1060,6 +1109,8 @@ fn output_worker(shared: Arc<Shared>) {
                 // End the old publication before opening a replacement, which
                 // may begin publishing to the same shared ring.
                 drop(stream.take());
+                session = None;
+                slider = None;
                 shared.clear_levels();
             }
             if changed {
@@ -1104,6 +1155,10 @@ fn output_worker(shared: Arc<Shared>) {
                     Ok(output) => {
                         stream = Some(output);
                         confirmed = false;
+                        session = device
+                            .as_ref()
+                            .and_then(|d| d.id().ok())
+                            .and_then(|id| mixer_session(id.id()));
                         let name = device
                             .as_ref()
                             .and_then(|device| device.description().ok())
@@ -1126,7 +1181,33 @@ fn output_worker(shared: Arc<Shared>) {
             }
             next_check = Instant::now() + Duration::from_secs(1);
         }
-        std::thread::park_timeout(Duration::from_millis(100));
+        if stream.is_none() {
+            session = None;
+            slider = None;
+        }
+        if let Some(volume) = &session {
+            // SAFETY: plain queries of the session's volume.
+            let (muted, level) = unsafe {
+                (volume.GetMute().is_ok_and(|m| m.as_bool()), volume.GetMasterVolume().ok())
+            };
+            shared.session_muted.store(muted, Ordering::Relaxed);
+            // The slider's curve is the mixer's own: a move is told, and
+            // the loopback's canceller learns the new gain.
+            if level.is_some() && slider.is_some_and(|s| level.is_some_and(|l| (l - s).abs() > 0.001)) {
+                if shared.call.load(Ordering::Relaxed)
+                    && let Some(writer) = crate::platform::windows::call_sound::writer()
+                {
+                    writer.mixer_moved();
+                }
+            }
+            slider = level.or(slider);
+        } else {
+            shared.session_muted.store(false, Ordering::Relaxed);
+        }
+        // A call follows the mixer closely (a mute within 20 ms): its sound
+        // is taken out of the loopback by what was played.
+        let wait = if shared.call.load(Ordering::Relaxed) { 20 } else { 100 };
+        std::thread::park_timeout(Duration::from_millis(wait));
     }
     drop(stream);
     shared.clear_levels();
@@ -1142,6 +1223,34 @@ fn output_worker(shared: Arc<Shared>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setting_the_mixer_balances_only_successful_com_initializations() {
+        use windows::Win32::Foundation::{RPC_E_CHANGED_MODE, S_OK};
+        use windows::Win32::System::Com::{
+            COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
+        };
+
+        // A nonexistent endpoint exercises COM ownership without changing audio.
+        for mode in [COINIT_MULTITHREADED, COINIT_APARTMENTTHREADED] {
+            std::thread::spawn(move || {
+                set_mixer("farwing-test-missing-endpoint", 1.0, false);
+                // STA can initialize only if set_mixer released its MTA reference.
+                assert_eq!(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }, S_OK);
+                unsafe { CoUninitialize() };
+
+                assert_eq!(unsafe { CoInitializeEx(None, mode) }, S_OK);
+                set_mixer("farwing-test-missing-endpoint", 1.0, false);
+                let other = if mode == COINIT_MULTITHREADED { COINIT_APARTMENTTHREADED } else { COINIT_MULTITHREADED };
+                assert_eq!(unsafe { CoInitializeEx(None, other) }, RPC_E_CHANGED_MODE,
+                    "the caller's apartment must survive");
+                unsafe { CoUninitialize() };
+                assert_eq!(unsafe { CoInitializeEx(None, other) }, S_OK,
+                    "S_FALSE must not leak a reference");
+                unsafe { CoUninitialize() };
+            }).join().unwrap();
+        }
+    }
 
     #[test]
     fn output_callbacks_are_invalidated_by_replacement_or_source_change() {
