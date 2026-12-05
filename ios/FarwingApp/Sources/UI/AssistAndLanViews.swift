@@ -6,25 +6,26 @@ import FarwingNetwork
     @EnvironmentObject private var app: AppContainer
     @EnvironmentObject private var repository: FarwingRepository
     @EnvironmentObject private var sessions: SessionCoordinator
+    @State private var refreshing = false
     @State private var target = ""
     @State private var code = ""
     @State private var favorites = false
     @State private var remark: API.SavedDevice?
     var body: some View {
-        Page(maxWidth: 680) {
+        Page(maxWidth: 680, glow: true) {
             Text("远程协助").font(.system(size: 24, weight: .semibold))
             SoftCard(padding: 28) {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("伙伴设备").font(.system(size: 20, weight: .semibold))
                     SoftTextField(title: "000 000 000", text: Binding(get: { formatAssistId(target) }, set: { target = assistDigits($0) }), keyboard: .numberPad)
                     SoftTextField(title: "访问码（可选）", text: $code, secure: true).onChange(of: code) { code = String($0.prefix(256)) }
-                    PrimaryAction(title: "发起远程协助", enabled: assistDigits(target).count == 9 && !repository.preferences.lanOnly && repository.preferences.credentials.token() != nil && app.busy == 0) { connect(target) }
+                    PrimaryAction(title: "开始远控", enabled: assistDigits(target).count == 9 && !repository.preferences.lanOnly && repository.preferences.credentials.token() != nil && app.busy == 0) { connect(target) }
                     Text("输入伙伴的 9 位设备号。无访问码时，需要对方确认连接。").font(.caption).foregroundColor(FarwingTheme.secondary)
+                    if repository.account { Divider(); HStack(spacing: 22) { Spacer(); Button("最近连接") { favorites = false }.foregroundColor(!favorites ? FarwingTheme.primary : FarwingTheme.secondary); Divider().frame(height: 14); Button("收藏设备") { favorites = true }.foregroundColor(favorites ? FarwingTheme.primary : FarwingTheme.secondary); Spacer() }.font(.system(size: 14)).buttonStyle(.plain).padding(.top, 4) }
                 }
             }.frame(maxWidth: 440).frame(maxWidth: .infinity)
             if repository.preferences.lanOnly { NavigationLink("连接服务器后使用远程协助") { ServerSetupView() }.frame(maxWidth: .infinity) }
             if repository.account {
-                Picker("协助记录", selection: $favorites) { Text("最近连接").tag(false); Text("收藏设备").tag(true) }.pickerStyle(.segmented)
                 let items = favorites ? repository.data.favorites : repository.data.recent
                 if items.isEmpty { EmptyPanel(title: favorites ? "暂无收藏设备" : "暂无最近连接", detail: "连接过的伙伴设备会显示在这里。", symbol: "person.2") }
                 ForEach(items, id: \.publisherDeviceId) { item in
@@ -38,10 +39,11 @@ import FarwingNetwork
                 }
             }
         }.toolbar(.hidden, for: .navigationBar)
-        .task { if repository.account { await app.run { try await repository.refreshSaved() } } }
-        .refreshable { if repository.account { await app.run { try await repository.refreshSaved() } } }
+        .task { await refresh() }
+        .refreshable { await refresh() }
         .sheet(isPresented: Binding(get: { remark != nil }, set: { if !$0 { remark = nil } })) { if let item = remark { EntrySheet(title: "设备备注", value: repository.preferences.recentRemarks[item.publisherDeviceId] ?? item.remark) { value in app.perform { try await repository.saveRemark(item, value) } } } }
     }
+    private func refresh() async { guard repository.account, !refreshing else { return }; refreshing = true; defer { refreshing = false }; do { try await repository.refreshSaved() } catch is CancellationError {} catch { app.message(userMessage(error)) } }
     private func label(_ item: API.SavedDevice) -> String { let remark = repository.preferences.recentRemarks[item.publisherDeviceId] ?? item.remark; return remark.isEmpty ? formatAssistId(item.connectId) : remark }
     private func isFavorite(_ item: API.SavedDevice) -> Bool { item.isFavorite || repository.data.favorites.contains { $0.publisherDeviceId == item.publisherDeviceId } }
     private func connect(_ id: String) { app.perform { try await sessions.assist(id, code: code.isEmpty ? nil : code) } }
@@ -54,11 +56,11 @@ import FarwingNetwork
     @State private var port = "28890"
     @State private var code = ""
     @State private var method = 0
-    @State private var scanning = false
+    @State private var refreshing = false
     @State private var selected: KnownLanHost?
     var body: some View {
         Page(maxWidth: 680) {
-            HStack { Text("局域网").font(.system(size: 24, weight: .semibold)); Spacer(); Button(scanning ? "扫描中…" : "扫描设备") { scan() }.disabled(scanning) }
+            HStack { Text("局域网").font(.system(size: 24, weight: .semibold)); Spacer(); Button(refreshing ? "扫描中…" : "扫描设备") { Task { await scan() } }.disabled(refreshing) }
             Text("扫描同一局域网中的 Farwing 主机，或使用地址直连。").font(.subheadline).foregroundColor(FarwingTheme.secondary)
             if repository.lanDevices.isEmpty { EmptyPanel(title: "等待发现设备", detail: "请保持电脑端 Farwing 在线，并允许局域网访问。", symbol: "network") }
             ForEach(repository.lanDevices, id: \.announce.deviceId) { device in
@@ -80,8 +82,8 @@ import FarwingNetwork
                     }
                 }
             }
-        }.toolbar(.hidden, for: .navigationBar)
+        }.toolbar(.hidden, for: .navigationBar).refreshable { await scan() }
     }
-    private func scan() { guard !scanning else { return }; scanning = true; app.perform { defer { scanning = false }; try await repository.scanLan() } }
+    private func scan() async { guard !refreshing else { return }; refreshing = true; defer { refreshing = false }; do { try await repository.scanLan() } catch is CancellationError {} catch { app.message(userMessage(error)) } }
     private func choose(_ host: KnownLanHost) { selected = host; address = host.address; port = String(host.port) }
 }

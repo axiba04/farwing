@@ -6,11 +6,12 @@ enum DeviceFilter: String, CaseIterable { case all = "全部设备", online = "�
 @MainActor struct DevicesView: View {
     @EnvironmentObject private var app: AppContainer
     @EnvironmentObject private var repository: FarwingRepository
+    @State private var refreshing = false
     @State private var filter = DeviceFilter.all
     @State private var collapsed = Set<String>()
     var body: some View {
         Page {
-            HStack { Text("可控设备").font(.system(size: 24, weight: .semibold)); Spacer(); Menu { Picker("筛选设备", selection: $filter) { ForEach(DeviceFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) } } } label: { Label(filter.rawValue, systemImage: "slider.horizontal.3").font(.caption).padding(10).background(FarwingTheme.card).clipShape(Capsule()) }; Button { app.perform { try await repository.refreshDevices() } } label: { Image(systemName: "arrow.clockwise") }.disabled(!repository.account || app.busy > 0) }
+            HStack { Text("可控设备").font(.system(size: 24, weight: .semibold)); Spacer(); Menu { Picker("筛选设备", selection: $filter) { ForEach(DeviceFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) } } } label: { Label(filter.rawValue, systemImage: "slider.horizontal.3").font(.caption).padding(10).background(FarwingTheme.card).clipShape(Capsule()) }; Button { Task { await refresh() } } label: { if refreshing { ProgressView() } else { Image(systemName: "arrow.clockwise") } }.disabled(!repository.account || refreshing) }
             if !repository.account {
                 EmptyPanel(title: "登录后查看设备", detail: "账号设备和好友共享设备会在这里显示。")
                 NavigationLink("配置服务器或登录") { ServerSetupView() }.frame(maxWidth: .infinity)
@@ -22,9 +23,10 @@ enum DeviceFilter: String, CaseIterable { case all = "全部设备", online = "�
                 }
             }
         }.toolbar(.hidden, for: .navigationBar)
-        .refreshable { if repository.account { await app.run { try await repository.refreshDevices() } } }
-        .task { if repository.account { await app.run { try await repository.refreshDevices() } } }
+        .refreshable { await refresh() }
+        .task { await refresh() }
     }
+    private func refresh() async { guard repository.account, !refreshing else { return }; refreshing = true; defer { refreshing = false }; do { try await repository.refreshDevices() } catch is CancellationError {} catch { app.message(userMessage(error)) } }
     private var groups: [(String, [API.Device])] {
         guard let list = repository.data.devices else { return [] }
         return [("在线设备", list.own.filter(\.online)), ("好友共享", list.shared), ("离线设备", list.own.filter { !$0.online })].compactMap { title, all in

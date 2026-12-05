@@ -17,10 +17,12 @@ import FarwingSessionCore
                 Button { about = true } label: { InfoRow(title: "关于 Farwing", symbol: "info.circle") }
             }.buttonStyle(.plain)
             if !repository.account && !repository.preferences.lanOnly { Text("远程开机代理需要登录账号。").font(.caption).foregroundColor(FarwingTheme.secondary) }
-            if repository.preferences.credentials.token() != nil {
-                SoftCard { Button { signOut = true } label: { Text("退出登录").font(.system(size: 16, weight: .semibold)).foregroundColor(FarwingTheme.error).frame(maxWidth: .infinity).frame(minHeight: 56) } }.padding(.top, 32)
-            }
         }.subpage("设置")
+        .safeAreaInset(edge: .bottom) {
+            if repository.preferences.credentials.token() != nil {
+                SoftCard { Button { signOut = true } label: { Text("退出登录").font(.system(size: 16, weight: .semibold)).foregroundColor(FarwingTheme.error).frame(maxWidth: .infinity).frame(minHeight: 56) } }.padding(16).frame(maxWidth: 760).frame(maxWidth: .infinity).background(FarwingTheme.background)
+            }
+        }
         .alert("退出登录？", isPresented: $signOut) { Button("取消", role: .cancel) {}; Button("退出", role: .destructive) { app.perform { await app.sessions.stop(); try await repository.signOut() } } } message: { Text("退出后，本机将停止在线会话及远程开机代理。") }
         .alert("关于 Farwing", isPresented: $about) { Button("关闭", role: .cancel) {} } message: { Text("Farwing 0.1.0\n支持自建服务器和局域网直连的远程桌面客户端。") }
     }
@@ -38,6 +40,7 @@ import FarwingSessionCore
                         VStack(alignment: .leading) {
                             Text(formatBitrateMbps(Int(current.customBitrateKbps))).font(.caption).foregroundColor(FarwingTheme.secondary)
                             Slider(value: Binding(get: { Double(current.customBitrateKbps) / 1_000 }, set: { value in change { $0.customBitrateKbps = UInt32(snapBitrateKbps(Int(value * 1_000))) } }), in: 0.5...50, step: 0.5).accessibilityLabel("自定义码率 Mbps")
+                            Text(trafficLabel(mobileTrafficMbPerMinute(Int(current.customBitrateKbps)))).font(.caption).foregroundColor(FarwingTheme.secondary)
                         }
                     }
                     Divider()
@@ -50,7 +53,7 @@ import FarwingSessionCore
                     Picker("触控与鼠标", selection: Binding(get: { current.mode().rawValue }, set: { value in change { $0.inputMode = value } })) { Text("屏幕触控").tag(InputMode.directTouch.rawValue); Text("鼠标指针").tag(InputMode.pointerMouse.rawValue) }
                     if current.mode() == .directTouch { Toggle("平板触控模式", isOn: setting(\.tabletTouch)); Toggle("虚拟鼠标", isOn: setting(\.virtualMouse)) }
                     else { Toggle("显示鼠标按键", isOn: setting(\.mouseButtons)); Toggle("捕获外接鼠标", isOn: setting(\.immersiveMouse)) }
-                    VStack(alignment: .leading) { Text("鼠标灵敏度 \(current.mouseSensitivity)%").font(.caption); Slider(value: Binding(get: { Double(current.mouseSensitivity) }, set: { value in change { $0.mouseSensitivity = Int(value) } }), in: 25...300, step: 5) }
+                    VStack(alignment: .leading) { Text("鼠标灵敏度 \(min(max(current.mouseSensitivity, 20), 200))%").font(.caption); Slider(value: Binding(get: { Double(min(max(current.mouseSensitivity, 20), 200)) }, set: { value in change { $0.mouseSensitivity = Int(value) } }), in: 20...200, step: 5) }
                 }
             }
             SoftCard(padding: 16) {

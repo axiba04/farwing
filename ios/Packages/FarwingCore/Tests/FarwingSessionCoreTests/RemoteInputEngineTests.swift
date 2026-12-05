@@ -14,6 +14,46 @@ final class RemoteInputEngineTests: XCTestCase {
         let frames = await peer.frames(); XCTAssertEqual(frames.count, 3)
     }
     private func box() throws -> VideoViewport { try .init(screenId: 3,left: 100,top: 50,width: 1000,height: 500) }
+    func testCapturedHardwareMouseUsesAbsoluteCoordinatesInBothModes() async throws {
+        for mode in [InputMode.directTouch, .pointerMouse] {
+            let sink = InputRecorder(), input = RemoteInputEngine(sink: sink), viewport = try box()
+            try await input.configure(mode: mode, features: []); try await input.setControl(true)
+            try await input.hardwarePointer(dx: 100, dy: -50, viewport: viewport)
+            let events = try await sink.input()
+            XCTAssertEqual(events, [.mouseAbsolute(.init(screenId: 3, x: 0.6, y: 0.4))])
+            XCTAssertEqual(input.localPointer.value, .init(x: 0.6, y: 0.4))
+            await input.close()
+        }
+    }
+    func testCapturedMouseSensitivityAndScreenEdges() async throws {
+        let sink = InputRecorder(), input = RemoteInputEngine(sink: sink), viewport = try box()
+        try await input.setControl(true)
+        try await input.hardwarePointer(dx: 100, dy: 0, viewport: viewport, sensitivity: 200)
+        XCTAssertEqual(input.localPointer.value.x, 0.7, accuracy: 0.0001)
+        try await input.hardwarePointer(dx: 10_000, dy: -10_000, viewport: viewport)
+        XCTAssertEqual(input.localPointer.value, .init(x: 1, y: 0))
+        await input.close()
+    }
+    func testCapturedMouseIgnoresInactiveAndNonfiniteMovement() async throws {
+        let sink = InputRecorder(), input = RemoteInputEngine(sink: sink), viewport = try box()
+        try await input.hardwarePointer(dx: 100, dy: 50, viewport: viewport)
+        try await input.setControl(true)
+        try await input.hardwarePointer(dx: .nan, dy: 0, viewport: viewport)
+        try await input.hardwarePointer(dx: 0, dy: .infinity, viewport: viewport)
+        let events = try await sink.input(); XCTAssertTrue(events.isEmpty)
+        XCTAssertEqual(input.localPointer.value, .init())
+        await input.close()
+    }
+    func testCapturedMouseStartsAtNewScreenCenter() async throws {
+        let sink = InputRecorder(), input = RemoteInputEngine(sink: sink), viewport = try box()
+        try await input.setControl(true)
+        try await input.hardwarePointer(dx: 100, dy: 0, viewport: viewport)
+        let next = try VideoViewport(screenId: 4, left: 0, top: 0, width: 1000, height: 500)
+        try await input.hardwarePointer(dx: 0, dy: 50, viewport: next)
+        XCTAssertEqual(input.localPointer.value, .init(x: 0.5, y: 0.6))
+        let events = try await sink.input(); XCTAssertEqual(events.last, .mouseAbsolute(.init(screenId: 4, x: 0.5, y: 0.6)))
+        await input.close()
+    }
     func testDirectFallbackTwoFingerScrollReleasesLeftAndWaitsForAllFingers() async throws {
         let sink = InputRecorder()
         let input = RemoteInputEngine(sink: sink), viewport = try box()

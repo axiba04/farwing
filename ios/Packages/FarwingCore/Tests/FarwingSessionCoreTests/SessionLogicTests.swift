@@ -32,10 +32,24 @@ final class SessionLogicTests: XCTestCase {
         var toolbar = SessionToolbarStateMachine(); XCTAssertEqual(toolbar.state,.hidden)
         toolbar.update(now: 0,playing: true,mode: .globalHide,panelOpen: false); XCTAssertEqual(toolbar.state,.expanded)
         toolbar.tick(now: 4999); XCTAssertEqual(toolbar.state,.expanded); toolbar.tick(now: 5000); XCTAssertEqual(toolbar.state,.collapsed)
-        toolbar.tapHandle(now: 5100); XCTAssertTrue(toolbar.panelOpen); XCTAssertNil(toolbar.collapseAt)
+        toolbar.tapHandle(now: 5100); XCTAssertFalse(toolbar.panelOpen); XCTAssertEqual(toolbar.state, .expanded)
+        toolbar.tapOperations(now: 5101); XCTAssertTrue(toolbar.panelOpen); XCTAssertNil(toolbar.collapseAt)
         toolbar.tapOutside(now: 5200); XCTAssertFalse(toolbar.panelOpen); toolbar.tick(now: 5650); XCTAssertEqual(toolbar.state,.collapsed)
         toolbar.update(now: 6000,playing: true,mode: .neverHide,panelOpen: false); toolbar.tick(now: 50_000); XCTAssertEqual(toolbar.state,.expanded)
         toolbar.update(now: 60_000,playing: true,mode: .neverHide,panelOpen: false,keyboard: true); XCTAssertEqual(toolbar.state,.hidden)
+    }
+    func testHandleExpandsOnlyRailAndRestartsItsIdleDeadline() {
+        var toolbar = SessionToolbarStateMachine()
+        toolbar.update(now: 0, playing: true, mode: .globalHide, panelOpen: false)
+        toolbar.tick(now: 5_000); toolbar.tapHandle(now: 6_000)
+        XCTAssertEqual(toolbar.state, .expanded); XCTAssertFalse(toolbar.panelOpen)
+        XCTAssertEqual(toolbar.collapseAt, 11_000)
+        toolbar.tick(now: 10_999); XCTAssertEqual(toolbar.state, .expanded)
+        toolbar.tick(now: 11_000); XCTAssertEqual(toolbar.state, .collapsed)
+        toolbar.tapHandle(now: 12_000); toolbar.tapOperations(now: 12_100)
+        XCTAssertTrue(toolbar.panelOpen); XCTAssertNil(toolbar.collapseAt)
+        toolbar.tapOperations(now: 12_200)
+        XCTAssertFalse(toolbar.panelOpen); XCTAssertEqual(toolbar.collapseAt, 17_200)
     }
     func testDisplayRestoresOnceAndNeverUsesRemovedScreen() throws {
         var prefs = AppPreferences(installationId: "id",seed: "seed"); prefs.updateDeviceDisplayPref("host") { $0.screenId = 2; $0.width = 1920; $0.height = 1080; $0.scale = 150 }

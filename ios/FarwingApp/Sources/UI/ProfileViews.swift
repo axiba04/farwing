@@ -37,6 +37,7 @@ import FarwingProtocol
     private var presenceTitle: String { switch repository.presenceStatus { case .online: return "服务器在线"; case .offline: return "服务器离线"; case .connecting: return "正在连接服务器"; case .reconnecting: return "正在重新连接" } }
 }
 @MainActor struct FriendsView: View {
+    @State private var refreshing = false
     @EnvironmentObject private var app: AppContainer
     @EnvironmentObject private var repository: FarwingRepository
     @State private var adding = false
@@ -56,7 +57,7 @@ import FarwingProtocol
         .sheet(isPresented: $adding) { EntrySheet(title: "对方账号", value: "") { value in app.perform { try await repository.friendRequest(value.trimmingCharacters(in: .whitespacesAndNewlines)) } } }
         .alert("删除好友？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) { Button("取消", role: .cancel) {}; Button("删除", role: .destructive) { if let id = removing { app.perform { try await repository.removeFriend(id) } }; removing = nil } } message: { Text("删除后，对方将失去你授予的设备访问权限。") }
     }
-    private func refresh() async { await app.run { try await repository.refreshFriends() } }
+    private func refresh() async { guard !refreshing else { return }; refreshing = true; defer { refreshing = false }; do { try await repository.refreshFriends() } catch is CancellationError {} catch { app.message(userMessage(error)) } }
 }
 let capabilityLabels: [(String, String)] = [(Caps.VIEW,"观看屏幕"),(Caps.CONTROL,"远程控制"),(Caps.CLIPBOARD,"剪贴板"),(Caps.FILES,"文件传输"),(Caps.PORTS,"端口转发"),(Caps.POWER,"电源管理"),(Caps.AUDIO,"收听桌面音频"),(Caps.MICROPHONE,"麦克风"),(Caps.DISPLAY,"显示器配置"),(Caps.DIAGNOSTICS,"诊断"),(Caps.ANNOTATION,"批注"),(Caps.CAMERA,"摄像头"),(Caps.LISTEN,"收听主控音频")]
 @MainActor struct GrantsView: View {
@@ -84,6 +85,7 @@ let capabilityLabels: [(String, String)] = [(Caps.VIEW,"观看屏幕"),(Caps.CON
     private func load() { app.perform { grants = try await repository.grants(friendId); try await repository.refreshDevices() } }
 }
 @MainActor struct RecordsView: View {
+    @State private var refreshing = false
     @EnvironmentObject private var app: AppContainer
     @EnvironmentObject private var repository: FarwingRepository
     var body: some View {
@@ -92,10 +94,11 @@ let capabilityLabels: [(String, String)] = [(Caps.VIEW,"观看屏幕"),(Caps.CON
             ForEach(repository.data.records, id: \.id) { record in SoftCard { InfoRow(title: "\(record.controller.label) → \(record.host.label)", symbol: "clock", subtitle: "\(dateLabel(record.startedAt)) · \(outcome(record.outcome))" + (record.direct ? " · 直连" : ""), chevron: false) } }
         }.subpage("连接记录").task { await refresh() }.refreshable { await refresh() }
     }
-    private func refresh() async { await app.run { try await repository.refreshRecords() } }
+    private func refresh() async { guard !refreshing else { return }; refreshing = true; defer { refreshing = false }; do { try await repository.refreshRecords() } catch is CancellationError {} catch { app.message(userMessage(error)) } }
     private func outcome(_ value: API.RecordOutcome) -> String { switch value { case .open: return "进行中"; case .ended: return "已结束"; case .rejected: return "已拒绝"; case .codeInvalid: return "访问码错误"; case .noAnswer: return "无人应答"; case .busy: return "对方忙" } }
 }
 @MainActor struct NoticesView: View {
+    @State private var refreshing = false
     @EnvironmentObject private var app: AppContainer
     @EnvironmentObject private var repository: FarwingRepository
     var body: some View {
@@ -105,10 +108,11 @@ let capabilityLabels: [(String, String)] = [(Caps.VIEW,"观看屏幕"),(Caps.CON
         }.subpage("消息通知").task { await refresh() }.refreshable { await refresh() }
         .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("全部已读") { app.perform { try await repository.markRead() } }.disabled(repository.data.notices.unread == 0) } }
     }
-    private func refresh() async { await app.run { try await repository.refreshNotices() } }
+    private func refresh() async { guard !refreshing else { return }; refreshing = true; defer { refreshing = false }; do { try await repository.refreshNotices() } catch is CancellationError {} catch { app.message(userMessage(error)) } }
 }
 private let noticeLabels = ["friend.request":"收到好友申请","friend.accepted":"好友申请已接受","friend.grants":"好友设备授权变更","friend.removed":"好友关系变更","device.online":"设备上线","device.offline":"设备离线","device.added":"新增登录设备","device.removed":"设备已移除","access.changed":"设备访问方式变更","connection.incoming":"远控连接请求","connection.refused":"连接请求未通过","connection.own":"账号设备连接","power.remote":"好友发起了远程电源操作","admin.certificate":"服务器证书获取失败","admin.node_offline":"中转节点离线","admin.registered":"新账号已注册"]
 @MainActor struct AuthSessionsView: View {
+    @State private var refreshing = false
     @EnvironmentObject private var app: AppContainer
     @EnvironmentObject private var repository: FarwingRepository
     @State private var selected: String?
@@ -119,5 +123,5 @@ private let noticeLabels = ["friend.request":"收到好友申请","friend.accept
         }.subpage("登录设备管理").task { await refresh() }.refreshable { await refresh() }
         .alert("下线设备？", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) { Button("取消", role: .cancel) {}; Button("下线", role: .destructive) { if let id = selected { app.perform { try await repository.revokeLogin(id) } }; selected = nil } } message: { Text("这台设备需要重新登录后才能访问账号。") }
     }
-    private func refresh() async { await app.run { try await repository.refreshLogins() } }
+    private func refresh() async { guard !refreshing else { return }; refreshing = true; defer { refreshing = false }; do { try await repository.refreshLogins() } catch is CancellationError {} catch { app.message(userMessage(error)) } }
 }

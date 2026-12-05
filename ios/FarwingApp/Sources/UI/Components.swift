@@ -2,11 +2,12 @@ import SwiftUI
 
 @MainActor struct Page<Content: View>: View {
     let maxWidth: CGFloat
+    let glow: Bool
     @ViewBuilder let content: () -> Content
-    init(maxWidth: CGFloat = 760, @ViewBuilder content: @escaping () -> Content) { self.maxWidth = maxWidth; self.content = content }
+    init(maxWidth: CGFloat = 760, glow: Bool = false, @ViewBuilder content: @escaping () -> Content) { self.maxWidth = maxWidth; self.glow = glow; self.content = content }
     var body: some View {
         ScrollView { VStack(alignment: .leading, spacing: 16, content: content).padding(16).frame(maxWidth: maxWidth).frame(maxWidth: .infinity) }
-            .background(FarwingTheme.background.ignoresSafeArea()).foregroundColor(FarwingTheme.text)
+            .background { ZStack { FarwingTheme.background; if glow { RadialGradient(colors: [FarwingTheme.primary.opacity(0.16), Color.white.opacity(0.04), .clear], center: .topLeading, startRadius: 0, endRadius: 550) } }.ignoresSafeArea() }.foregroundColor(FarwingTheme.text)
     }
 }
 @MainActor struct SoftCard<Content: View>: View {

@@ -96,6 +96,10 @@ public actor RemoteInputEngine {
         if active && mode != .trackpad { try setLocalPointerLocked(viewport,x,y) }; try await flush()
     }
     public func relative(dx: Int32, dy: Int32) async throws { if active && (dx != 0 || dy != 0) { input(.mouseRelative(.init(dx: dx,dy: dy))) }; try await flush() }
+    public func hardwarePointer(dx: Double, dy: Double, viewport: VideoViewport, sensitivity: Int = 100) async throws {
+        guard active, dx.isFinite, dy.isFinite else { return }
+        moveLocalPointerLocked(viewport, dx, dy, sensitivity); try await flush()
+    }
     public func wheel(dx: Int32, dy: Int32) async throws { if active { wheelLocked(dx,dy) }; try await flush() }
     public func command(_ command: Fpp.SystemCommand) async throws { if active { input(.systemCommand(command.rawValue)) }; try await flush() }
     public func text(_ value: String) async throws -> Bool {

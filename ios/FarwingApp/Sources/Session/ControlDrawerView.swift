@@ -4,165 +4,276 @@ import FarwingSessionCore
 
 @MainActor struct ControlDrawerView: View {
     @ObservedObject var model: SessionViewModel
+    @State private var customMode: Bool?
+    private var settings: Fpp.StreamSettings? { model.session.peer.stream?.settings }
+    private var activeFps: UInt32 { settings.flatMap { $0.fps > 0 ? $0.fps : nil } ?? model.displayPreference.fps }
+    private var qualityCode: Int32 { settings?.quality ?? qualityWire(model.displayPreference.quality) }
+    private var bitrate: UInt32 { settings.flatMap { $0.quality == Fpp.Quality.custom.rawValue && $0.bitrateKbps > 0 ? $0.bitrateKbps : nil } ?? model.displayPreference.customBitrateKbps }
+    private var custom: Bool { customMode ?? (qualityCode == Fpp.Quality.custom.rawValue) }
+    private var viewAllowed: Bool { model.canConfigureVideo }
+    private var controlling: Bool { model.session.controlReady && model.session.peer.controlHeld }
+    private var removable: [Fpp.Display] { (model.session.peer.displays?.displays ?? []).filter { $0.kind == Fpp.DisplayKind.virtual.rawValue } }
+    private var qualityLabel: String { qualityCode == Fpp.Quality.custom.rawValue ? formatBitrateMbps(Int(bitrate)) : DisplayQualityPreset.fromCode(qualityCode)?.title ?? "自动" }
     var body: some View {
         VStack(spacing: 0) {
-            Capsule().fill(Color.white.opacity(0.3)).frame(width: 36, height: 4).padding(9).contentShape(Rectangle()).gesture(DragGesture().onEnded { if $0.translation.height > 35 { model.setPanel(.none) } })
-            HStack {
-                if model.drawerPage != .home { Button { model.drawerPage = .home } label: { Image(systemName: "chevron.left") } }
-                Spacer(); Text(model.drawerPage.rawValue).font(.headline); Spacer()
-                Button { model.setPanel(.none) } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭控制面板")
-            }.padding(.horizontal, 18).padding(.bottom, 16)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    switch model.drawerPage {
-                    case .home: home
-                    case .display: display
-                    case .security: security
-                    case .input: input
-                    case .more: more
-                    case .network: network
-                    case .advanced: advanced
-                    }
-                }.padding(14)
+            Capsule().fill(Color.white.opacity(0.35)).frame(width: 34, height: 4).padding(12).frame(maxWidth: .infinity).contentShape(Rectangle()).gesture(DragGesture().onEnded { if $0.translation.height > 35 { model.dismissControls() } }).accessibilityLabel("下滑关闭控制中心")
+            if model.drawerPage != .home {
+                HStack { Button(action: model.back) { Image(systemName: "chevron.left") }.accessibilityLabel("返回上一页"); Spacer(); Text(model.drawerPage.rawValue).font(.headline); Spacer(); Button { model.dismissControls() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭控制面板") }.padding(.horizontal, 18).padding(.bottom, 12)
             }
-        }.background(SessionStyle.panel).cornerRadius(18).foregroundColor(.white).tint(.blue).colorScheme(.dark)
+            ScrollViewReader { proxy in
+                ScrollView { VStack(alignment: .leading, spacing: 14) { Color.clear.frame(height: 0).id("top"); page }.padding(14) }
+                    .onChange(of: model.drawerPage) { _ in proxy.scrollTo("top", anchor: .top) }
+            }
+        }.background(SessionStyle.panel).cornerRadius(18).foregroundColor(.white).tint(SessionStyle.blue).colorScheme(.dark)
+    }
+    @ViewBuilder private var page: some View {
+        switch model.drawerPage {
+        case .home: home
+        case .display: display
+        case .resolution: resolution
+        case .scale: scale
+        case .superScreen: virtualSize(exclusive: true)
+        case .virtualDisplay: virtualSize(exclusive: false)
+        case .removeVirtual: removeVirtual
+        case .security: security
+        case .participants: participants
+        case .peripherals: peripherals
+        case .keyboard: keyboard
+        case .mouse: mouse
+        case .more: more
+        case .network: network
+        case .toolbar: toolbar
+        case .advanced: advanced
+        case .guide: guide
+        case .system: system
+        }
     }
     private var home: some View {
         Group {
-            ScrollView(.horizontal, showsIndicators: true) { HStack(spacing: 18) {
-                quick("切换屏幕", "display.2", enabled: (model.session.peer.displays?.displays.count ?? 0) > 1) { model.switchScreen() }
-                quick("锁屏", "lock") { model.system(.lock) }
-                quick("安全桌面", "keyboard") { model.system(.sas) }
-                quick("桌面静音", model.session.peer.desktopAudioMuted ? "speaker.slash.fill" : "speaker.wave.2", enabled: allowed(Caps.AUDIO)) { model.session.setDesktopAudioMuted(!model.session.peer.desktopAudioMuted) }
-                quick("麦克风", model.session.peer.microphoneOn ? "mic.fill" : "mic.slash", enabled: allowed(Caps.MICROPHONE)) { model.run { try await model.session.setMicrophone(!model.session.peer.microphoneOn) } }
-                quick("批注", "pencil.tip", enabled: allowed(Caps.ANNOTATION)) { model.setPanel(.annotations) }
-                quick("文件", "folder", enabled: allowed(Caps.FILES)) { model.setPanel(.files) }
-                quick("剪贴板", "doc.on.clipboard", enabled: allowed(Caps.CLIPBOARD)) { model.clipboard(true) }
-            }.padding(.vertical, 8) }
-            SessionCard { ForEach(DrawerPage.allCases.filter { $0 != .home }, id: \.self) { page in SessionAction(title: page.rawValue) { model.drawerPage = page } } }
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) {
+                quick("退出远控", "rectangle.portrait.and.arrow.right") { model.ask(.disconnect) }
+                quick("旋转屏幕", "rotate.right") { model.rotate() }
+                quick("声音", model.session.peer.desktopAudioMuted ? "speaker.slash" : "speaker.wave.2", selected: !model.session.peer.desktopAudioMuted, enabled: allowed(Caps.AUDIO)) { model.session.setDesktopAudioMuted(!model.session.peer.desktopAudioMuted) }
+                quick("仅观看", "eye", selected: !model.session.peer.controlHeld, enabled: allowed(Caps.CONTROL)) { model.watch(model.session.peer.controlHeld) }
+                quick("全屏窗口", "arrow.up.left.and.arrow.down.right", selected: model.displayPreference.fillScreen) { model.fill(!model.displayPreference.fillScreen) }
+                if model.preferences.microphoneShortcut { quick("麦克风", "mic", selected: model.session.peer.microphoneOn, enabled: allowed(Caps.MICROPHONE)) { microphone(!model.session.peer.microphoneOn) } }
+            } }
+            Text("操作").font(.caption).foregroundColor(.gray)
+            inputSettings
             SessionCard {
-                SessionAction(title: model.session.peer.relayOnly ? "恢复自动路由" : "切换中转", enabled: model.session.peer.canForceRelay) { model.run { try await model.session.setRelayOnly(!model.session.peer.relayOnly) } }
-                SessionAction(title: "重新连接") { model.run { try await model.session.reconnect() } }
-                SessionAction(title: "断开连接", icon: "power") { model.ask(.disconnect) }.foregroundColor(.red)
+                nav("显示", .display, subtitle: displaySummaryLabel(fps: Int(activeFps), maxRefreshHz: Float(UIScreen.main.maximumFramesPerSecond), qualityLabel: qualityLabel), icon: "display")
+                Divider(); nav("安全", .security, icon: "lock.shield")
+                Divider(); nav("外设", .peripherals, subtitle: "键盘 \(model.peripherals.keyboards.count) · 鼠标 \(model.peripherals.mice.count)", icon: "keyboard")
+                Divider(); nav("更多", .more, subtitle: metric(model.session.qos.rttMs, unit: " ms"), icon: "ellipsis.circle")
             }
+            SessionCard { nav("系统快捷操作", .system, icon: "command") }
+        }
+    }
+    private var inputSettings: some View {
+        SessionCard {
+            SessionSegments(labels: ["屏幕触控", "鼠标指针"], selected: model.preferences.mode() == .pointerMouse ? 1 : 0) { index in model.updatePreferences { $0.inputMode = (index == 0 ? InputMode.directTouch : .pointerMouse).rawValue } }
+            if model.preferences.mode() == .directTouch {
+                SessionToggle(title: "平板触控模式", value: preference(\.tabletTouch), subtitle: tabletTouchSubtitle(enabled: model.preferences.tabletTouch, hostSupportsTouch: model.session.peer.features.contains(FppFeature.TOUCH), controlReady: model.session.controlReady))
+                Divider(); SessionToggle(title: "虚拟鼠标", value: preference(\.virtualMouse))
+            } else { SessionToggle(title: "显示鼠标按键", value: preference(\.mouseButtons)) }
         }
     }
     private var display: some View {
         Group {
+            Text("帧率与画面").font(.caption).foregroundColor(.gray)
             SessionCard {
-                Picker("帧率", selection: Binding(get: { model.displayPreference.fps }, set: model.fps)) { ForEach([UInt32(30),60,90,120,144], id: \.self) { Text("\($0) 帧").tag($0) } }
-                Picker("画质", selection: Binding(get: { model.displayPreference.quality }, set: { model.quality($0) })) {
-                    Text("自动").tag(SessionJSON.Quality.auto); Text("流畅 · 2 Mbps").tag(SessionJSON.Quality.low); Text("标准 · 6 Mbps").tag(SessionJSON.Quality.standard)
-                    Text("高清 · 12 Mbps").tag(SessionJSON.Quality.high); Text("超清 · 24 Mbps").tag(SessionJSON.Quality.ultra); Text("自定义").tag(SessionJSON.Quality.custom)
-                }
-                if model.displayPreference.quality == .custom {
-                    SessionSlider(title: "自定义码率", value: Double(model.displayPreference.customBitrateKbps)/1_000, range: 0.5...50, step: 0.5, format: { formatBitrateMbps(Int($0*1_000)) }) { model.quality(.custom, kbps: UInt32(snapBitrateKbps(Int($0*1_000)))) }
-                }
-                Picker("编码", selection: Binding(get: { model.preferences.codec?.rawValue ?? "auto" }, set: { model.codec(SessionJSON.Codec(rawValue: $0)) })) { Text("自动").tag("auto"); Text("H.264").tag("h264"); Text("AV1").tag("av1") }
-            }.disabled(!allowed(Caps.VIEW) || !model.session.peer.controlHeld)
-            SessionCard {
-                Toggle("画面填充", isOn: Binding(get: { model.displayPreference.fillScreen }, set: model.fill))
-                Toggle("双指捏合缩放", isOn: preference(\.pinchToZoom))
-                Toggle("自适应防遮挡", isOn: preference(\.avoidCutout))
-                SessionAction(title: "复位画面缩放", icon: "arrow.counterclockwise") { model.resetZoom() }
+                let rates: [UInt32] = [30, 60, 90, 120, 144]
+                SessionSegments(labels: rates.map { "\($0) 帧" }, selected: rates.firstIndex(of: activeFps) ?? -1, enabled: viewAllowed) { model.fps(rates[$0]) }
+                if let notice = frameRateCapNotice(fps: Int(activeFps), maxRefreshHz: Float(UIScreen.main.maximumFramesPerSecond)) { hint(notice + "，本地渲染受屏幕刷新率上限约束") }
             }
             SessionCard {
-                Text("显示器").font(.caption).foregroundColor(.gray)
-                ForEach(model.session.peer.displays?.displays ?? [], id: \.id) { screen in
-                    SessionAction(title: screenTitle(screen) + (screen.id == model.screen?.id ? " · 当前" : ""), icon: "display", enabled: allowed(Caps.VIEW)) { model.capture(screen.id) }
+                SessionSegments(labels: ["预设画质", "自定义码率"], selected: custom ? 1 : 0, enabled: viewAllowed) { index in customMode = index == 1; if index == 1 && qualityCode != Fpp.Quality.custom.rawValue { model.quality(.custom, kbps: bitrate) } }
+                if custom {
+                    SessionSlider(title: "自定义码率", value: Double(bitrate)/1_000, range: 0.5...50, step: 0.5, format: { formatBitrateMbps(Int($0*1_000)) }, endpoints: ("极致省流", "超清画质"), preview: { trafficLabel(mobileTrafficMbPerMinute(Int($0*1_000))) }) { model.quality(.custom, kbps: UInt32(snapBitrateKbps(Int($0*1_000)))) }.disabled(!viewAllowed)
+                } else {
+                    let presets = DisplayQualityPreset.allCases
+                    SessionSegments(labels: presets.map(\.label), selected: presets.firstIndex { $0.quality.rawValue == qualityCode } ?? -1, enabled: viewAllowed) { model.quality(qualityJson(presets[$0].quality)) }
+                    hint(trafficLabel((DisplayQualityPreset.fromCode(qualityCode) ?? .auto).trafficMbPerMinute(measuredKbps: model.session.qos.incomingKbps)))
                 }
-                if let screen = model.screen {
-                    Menu("分辨率 · \(screen.width)×\(screen.height)") { ForEach(Array(screen.modes.enumerated()), id: \.offset) { _, mode in Button("\(mode.width)×\(mode.height)") { model.resolution(mode) } } }.disabled(!model.canDisplay)
-                    Menu("显示缩放 · \(screen.scale)%") { ForEach(screen.scales.isEmpty ? [UInt32(100),125,150,175,200] : screen.scales, id: \.self) { percent in Button("\(percent)%") { model.scale(percent) } } }.disabled(!model.canDisplay)
+            }
+            Text("多显示屏管理").font(.caption).foregroundColor(.gray)
+            SessionCard {
+                let screens = model.session.peer.displays?.displays ?? []
+                if screens.isEmpty { hint("正在等待主机提供显示屏") }
+                ForEach(screens, id: \.id) { screen in SessionNavigationRow(title: screenTitle(screen), subtitle: "\(screen.width)×\(screen.height)", enabled: viewAllowed, selected: screen.id == model.screen?.id, arrow: false) { model.capture(screen.id) } }
+                Divider()
+                nav("分辨率", .resolution, subtitle: model.screen.map { "\($0.width)×\($0.height)" }, enabled: model.canDisplay && !(model.screen?.modes.isEmpty ?? true))
+                nav("缩放", .scale, subtitle: model.screen.map { "\(max($0.scale, 100))%" }, enabled: model.canDisplay && model.screen != nil)
+                if model.canVirtual {
+                    if screens.contains(where: { $0.kind == Fpp.DisplayKind.exclusive.rawValue }) { SessionNavigationRow(title: "退出超级屏") { model.run { try await model.session.display.exitExclusive() } } }
+                    else { nav("切换使用超级屏", .superScreen) }
+                    nav("新建虚拟屏", .virtualDisplay)
+                    nav("删除虚拟屏", .removeVirtual, enabled: !removable.isEmpty)
                 }
             }
             SessionCard {
-                Text("超级屏 / 虚拟屏").font(.caption).foregroundColor(.gray)
-                ForEach(virtualDisplayPresets(deviceWidth: Int(UIScreen.main.nativeBounds.width), deviceHeight: Int(UIScreen.main.nativeBounds.height)), id: \.label) { preset in
-                    Menu(preset.label) {
-                        Button("使用超级屏") { model.ask(.exclusive(preset.width, preset.height)) }
-                        Button("新增虚拟显示器") { model.run { try await model.session.display.addVirtual(width: preset.width, height: preset.height, exclusive: false) } }
-                    }.disabled(!model.canVirtual)
-                }
-                if model.session.peer.displays?.displays.contains(where: { $0.kind == Fpp.DisplayKind.exclusive.rawValue }) == true { SessionAction(title: "退出超级屏", enabled: model.canVirtual) { model.run { try await model.session.display.exitExclusive() } } }
-                ForEach((model.session.peer.displays?.displays ?? []).filter { $0.kind == Fpp.DisplayKind.virtual.rawValue }, id: \.id) { screen in SessionAction(title: "删除 " + screenTitle(screen), enabled: model.canVirtual) { model.ask(.removeDisplay(screen.id)) } }
+                SessionToggle(title: "自适应防遮挡", value: preference(\.avoidCutout)); Divider()
+                SessionToggle(title: "画面填充", value: Binding(get: { model.displayPreference.fillScreen }, set: model.fill)); Divider()
+                SessionToggle(title: "双指捏合缩放", value: preference(\.pinchToZoom)); Divider()
+                SessionNavigationRow(title: "缩放复位", arrow: false, action: model.resetZoom)
             }
         }
     }
+    private var resolution: some View {
+        SessionCard { if let screen = model.screen {
+            ForEach(Array(screen.modes.enumerated()), id: \.offset) { _, size in
+                SessionNavigationRow(title: "\(size.width)×\(size.height)" + (size == screen.preferred ? " · 推荐" : ""), enabled: model.canDisplay, selected: size.width == screen.width && size.height == screen.height, arrow: false) { model.resolution(size) }
+            }
+        } else { hint("正在等待主机提供显示屏") } }
+    }
+    private var scale: some View {
+        SessionCard { if let screen = model.screen { ForEach(screen.scales.isEmpty ? [UInt32(100),125,150,175,200] : screen.scales, id: \.self) { percent in
+            SessionNavigationRow(title: "\(percent)%" + (percent == screen.recommendedScale ? " · 推荐" : ""), enabled: model.canDisplay, selected: screen.scale == percent, arrow: false) { model.scale(percent) }
+        } } else { hint("正在等待主机提供显示屏") } }
+    }
+    private func virtualSize(exclusive: Bool) -> some View {
+        SessionCard {
+            Text("选择分辨率").font(.headline)
+            ForEach(virtualDisplayPresets(deviceWidth: Int(UIScreen.main.bounds.width * UIScreen.main.scale), deviceHeight: Int(UIScreen.main.bounds.height * UIScreen.main.scale)), id: \.label) { preset in
+                SessionNavigationRow(title: preset.label, enabled: model.canVirtual, arrow: false) {
+                    if exclusive { model.ask(.exclusive(preset.width, preset.height)) }
+                    else { model.run { try await model.session.display.addVirtual(width: preset.width, height: preset.height, exclusive: false); model.back() } }
+                }
+            }
+        }
+    }
+    private var removeVirtual: some View { SessionCard { if removable.isEmpty { hint("没有可删除的虚拟屏") }; ForEach(removable, id: \.id) { screen in SessionNavigationRow(title: screenTitle(screen), enabled: model.canVirtual, arrow: false) { model.ask(.removeDisplay(screen.id)) } } } }
     private var security: some View {
         Group {
+            SessionCard { SessionToggle(title: "退出远控时自动锁定远端电脑", value: preference(\.lockOnExit)) }
             SessionCard {
-                Toggle("退出时锁定远端电脑", isOn: preference(\.lockOnExit))
-                Toggle("仅观看模式", isOn: Binding(get: { model.watchOnly }, set: model.watch))
-                Toggle("自动同步剪贴板", isOn: Binding(get: { model.clipboardSync }, set: model.clipboardAuto)).disabled(!allowed(Caps.CLIPBOARD))
+                SessionToggle(title: "同步剪贴板", value: Binding(get: { model.clipboardSync }, set: model.clipboardAuto), enabled: allowed(Caps.CLIPBOARD))
+                SessionNavigationRow(title: "拉取远端剪贴板", enabled: allowed(Caps.CLIPBOARD), arrow: false) { model.clipboard(true) }
+                SessionNavigationRow(title: "发送本机剪贴板", enabled: allowed(Caps.CLIPBOARD), arrow: false) { model.clipboard(false) }
             }
+            SessionCard { nav("参与者与权限", .participants) }
+        }
+    }
+    private var participants: some View {
+        Group {
             SessionCard {
-                Text("参与者").font(.caption).foregroundColor(.gray)
-                ForEach(model.session.peer.participants?.participants ?? [], id: \.id) { person in VStack(alignment: .leading, spacing: 4) {
+                Text("参与者").font(.headline)
+                let people = model.session.peer.participants?.participants ?? []
+                if people.isEmpty { hint("暂无参与者信息") }
+                ForEach(people, id: \.id) { person in
                     Text((person.nickname.isEmpty ? person.deviceName : person.nickname) + (person.you ? "（你）" : ""))
-                    if person.id == model.session.peer.participants?.controlling { Text("当前持有控制权").font(.caption).foregroundColor(.blue) }
-                } }
-                Text(model.session.peer.permissions.sorted().joined(separator: " · ")).font(.caption).foregroundColor(.gray)
+                    if person.id == model.session.peer.participants?.controlling { hint("当前持有控制权") }
+                }
+                Text("本机权限").font(.headline); hint(model.session.peer.permissions.sorted().joined(separator: " · "))
             }
             SessionCard {
-                SessionAction(title: "获取控制权", enabled: allowed(Caps.CONTROL) && !model.session.peer.controlHeld) { model.watch(false) }
-                SessionAction(title: "请求本次控制", enabled: allowed(Caps.CONTROL) && !model.session.peer.controlHeld) { model.run { try await model.session.requestControl(true, ask: true); model.watchOnly = false; model.updateGate() } }
-                SessionAction(title: "释放控制权", enabled: model.session.peer.controlHeld) { model.watch(true) }
+                SessionNavigationRow(title: "获取控制权", enabled: allowed(Caps.CONTROL) && !model.session.peer.controlHeld, arrow: false) { model.watch(false) }
+                SessionNavigationRow(title: "释放控制权", enabled: allowed(Caps.CONTROL) && model.session.peer.controlHeld, arrow: false) { model.watch(true) }
+                SessionNavigationRow(title: "请求本次控制", enabled: allowed(Caps.CONTROL) && !model.session.peer.controlHeld, arrow: false) { model.run { try await model.session.requestControl(true, ask: true); model.watchOnly = false; model.updateGate() } }
             }
         }
     }
-    private var input: some View {
+    private var peripherals: some View {
         Group {
+            SessionCard { nav("键盘", .keyboard, subtitle: String(model.peripherals.keyboards.count)); nav("鼠标", .mouse, subtitle: String(model.peripherals.mice.count)) }
             SessionCard {
-                Picker("输入方式", selection: preference(\.inputMode)) { Text("屏幕触控").tag(InputMode.directTouch.rawValue); Text("鼠标指针").tag(InputMode.pointerMouse.rawValue) }
-                if model.preferences.mode() == .directTouch { Toggle("平板原生触控", isOn: preference(\.tabletTouch)); Toggle("虚拟鼠标盘", isOn: preference(\.virtualMouse)) }
-                else { Toggle("鼠标按键条", isOn: preference(\.mouseButtons)) }
-                SessionSlider(title: "鼠标灵敏度", value: Double(model.preferences.mouseSensitivity), range: 20...200, step: 5, format: { "\(Int($0))%" }) { value in model.updatePreferences { $0.mouseSensitivity = Int(value) } }
-                Toggle("显示远端光标", isOn: Binding(get: { model.wantsCursor }, set: model.cursor)).disabled(!allowed(Caps.VIEW))
-                Text("光标由主机绘制，客户端不会叠加第二个光标。").font(.caption).foregroundColor(.gray)
+                SessionToggle(title: "麦克风", value: Binding(get: { model.session.peer.microphoneOn }, set: microphone), enabled: allowed(Caps.MICROPHONE))
+                SessionToggle(title: "在【操作】顶部快捷栏显示", value: preference(\.microphoneShortcut))
             }
-            SessionCard { Toggle("右 Ctrl → Win", isOn: preference(\.rightCtrlAsGui)); Toggle("Alt + Caps → Alt + Tab", isOn: preference(\.altCapsAsAltTab)); Toggle("右 Alt → Esc", isOn: preference(\.rightAltAsEscape)); Toggle("麦克风快捷入口", isOn: preference(\.microphoneShortcut)) }
+        }
+    }
+    private var keyboard: some View {
+        Group {
+            SessionCard { Text("已连接键盘").font(.headline); deviceNames(model.peripherals.keyboards, empty: "未检测到外接键盘") }
+            SessionCard {
+                Text("按键替代").font(.headline)
+                SessionToggle(title: "右 Ctrl = Win", value: preference(\.rightCtrlAsGui))
+                SessionToggle(title: "Alt + Caps = Alt + Tab", value: preference(\.altCapsAsAltTab))
+                SessionToggle(title: "右 Alt = Esc", value: preference(\.rightAltAsEscape))
+                hint("iOS 保留的系统快捷键可能由系统优先处理。")
+            }
+        }
+    }
+    private var mouse: some View {
+        Group {
+            SessionCard { Text("已连接鼠标").font(.headline); deviceNames(model.peripherals.mice, empty: "未检测到外接鼠标") }
+            SessionCard {
+                SessionToggle(title: "捕获外接鼠标", value: preference(\.immersiveMouse), subtitle: "仅在会话前台且持有控制权时，将外接鼠标原始移动、按键和滚轮转发至远端。")
+                SessionSlider(title: "鼠标灵敏度", value: Double(model.preferences.mouseSensitivity), range: 20...200, step: 5, format: { "\(Int($0))%" }) { value in model.updatePreferences { $0.mouseSensitivity = Int(value) } }
+            }
         }
     }
     private var more: some View {
         Group {
-            SessionCard {
-                SessionAction(title: "批注", icon: "pencil.tip", enabled: allowed(Caps.ANNOTATION)) { model.setPanel(.annotations) }
-                SessionAction(title: "文件传输", icon: "folder", enabled: allowed(Caps.FILES)) { model.setPanel(.files) }
-                SessionAction(title: "发送本机剪贴板", enabled: allowed(Caps.CLIPBOARD)) { model.clipboard(false) }
-                SessionAction(title: "拉取远端剪贴板", enabled: allowed(Caps.CLIPBOARD)) { model.clipboard(true) }
-            }
-            SessionCard {
-                SessionAction(title: "Ctrl + Alt + Del", enabled: allowed(Caps.CONTROL)) { model.system(.sas) }
-                SessionAction(title: "任务管理器", enabled: allowed(Caps.CONTROL)) { model.system(.taskManager) }
-                SessionAction(title: "重启电脑", enabled: model.canPower) { model.ask(.reboot) }
-                SessionAction(title: "关闭电脑", enabled: model.canPower) { model.ask(.shutdown) }.foregroundColor(.red)
-                if !model.canPower { Text("电源操作需要服务器账号及远端电源权限。").font(.caption).foregroundColor(.gray) }
-            }
+            SessionCard { SessionNavigationRow(title: "文件传输", icon: "folder", enabled: allowed(Caps.FILES)) { model.setPanel(.files) } }
+            SessionCard { nav("网络状态", .network, subtitle: metric(model.session.qos.rttMs, unit: " ms"), icon: "wifi") }
+            SessionCard { SessionToggle(title: "批注工具条", value: Binding(get: { model.panel == .annotations }, set: { model.setPanel($0 ? .annotations : .none) }), enabled: allowed(Caps.ANNOTATION) && model.session.peer.features.contains(FppFeature.ANNOTATION)) }
+            SessionCard { SessionToggle(title: "使用安全中转连接", value: Binding(get: { model.session.peer.relayOnly }, set: { enabled in model.run { try await model.session.setRelayOnly(enabled) } }), enabled: model.session.peer.canForceRelay, subtitle: "远控卡顿时，可尝试开启以优化远控体验，仅本次远控生效。") }
+            SessionCard { nav("自动隐藏工具栏", .toolbar, subtitle: model.preferences.toolbarVisibility == .neverHide ? "不自动隐藏" : "全局隐藏", icon: "rectangle.compress.vertical") }
+            SessionCard { nav("高级选项", .advanced, icon: "slider.horizontal.3") }
+            SessionCard { nav("操控指南", .guide, icon: "questionmark.circle") }
         }
     }
     private var network: some View {
         Group {
-            SessionCard { HStack { Image(systemName: "wifi").font(.title2); VStack(alignment: .leading) { Text(model.network.latencyLabel).font(.headline); Text(routeLabel(model.session.qos, forwarded: model.session.peer.forwardedMedia)).font(.caption) } }.foregroundColor(SessionStyle.severity(model.network.signalSeverity)) }
-            SessionCard { Toggle("常驻显示网络状态", isOn: preference(\.showNetworkHud)) }
-            SessionCard { ForEach(model.network.rows(), id: \.title) { row in HStack(alignment: .top) { Text(row.title).foregroundColor(.gray); Spacer(); Text(row.title == "低延迟解码" ? "VideoToolbox / WebRTC 默认策略" : row.value).multilineTextAlignment(.trailing) }.font(.system(size: 12, design: .monospaced)) } }
+            SessionCard {
+                Label(model.network.latencyLabel, systemImage: "wifi").font(.system(size: 17, weight: .medium)).foregroundColor(SessionStyle.severity(model.network.signalSeverity)).padding(.vertical, 8)
+                ForEach(model.network.rows(), id: \.title) { row in HStack(alignment: .top) { Text(row.title).foregroundColor(.gray); Spacer(); Text(row.title == "低延迟解码" ? "VideoToolbox / WebRTC 默认策略" : row.value).multilineTextAlignment(.trailing) }.font(.system(size: 12, design: .monospaced)) }
+            }
+            SessionCard { SessionToggle(title: "常驻显示网络状态", value: preference(\.showNetworkHud)) }
         }
     }
+    private var toolbar: some View { SessionCard {
+        SessionNavigationRow(title: "全局隐藏 · 5 秒无操作后自动收起", selected: model.preferences.toolbarVisibility == .globalHide, arrow: false) { model.updatePreferences { $0.toolbarVisibility = .globalHide } }
+        SessionNavigationRow(title: "不自动隐藏 · 始终展开快捷栏", selected: model.preferences.toolbarVisibility == .neverHide, arrow: false) { model.updatePreferences { $0.toolbarVisibility = .neverHide } }
+    } }
     private var advanced: some View {
+        SessionCard {
+            Text("视频编码").font(.headline)
+            let choices = availableVideoCodecs(local: model.session.videoCodecs, limits: model.session.peer.stream?.limits?.codecs ?? [])
+            SessionSegments(labels: choices.map { $0 == Fpp.Codec.h264.rawValue ? "H.264" : $0 == Fpp.Codec.av1.rawValue ? "AV1" : "自动" }, selected: choices.firstIndex(of: settings?.codec ?? 0) ?? 0, enabled: viewAllowed) { index in model.codec(choices[index] == Fpp.Codec.h264.rawValue ? .h264 : choices[index] == Fpp.Codec.av1.rawValue ? .av1 : nil) }
+            SessionToggle(title: "观影模式", value: Binding(get: { settings?.cinema ?? false }, set: { model.stream(Fpp.StreamRequest(cinema: $0)) }), enabled: viewAllowed)
+            SessionToggle(title: "显示远端光标", value: Binding(get: { model.wantsCursor }, set: model.cursor), enabled: viewAllowed)
+            Text("弱网策略").font(.headline)
+            SessionSegments(labels: ["先降码率", "先降帧率"], selected: settings?.weakNetwork == Fpp.WeakNetwork.frameRate.rawValue ? 1 : 0, enabled: viewAllowed) { model.stream(Fpp.StreamRequest(weakNetwork: $0 == 0 ? Fpp.WeakNetwork.bitrate.rawValue : Fpp.WeakNetwork.frameRate.rawValue)) }
+            Divider(); Text("桌面音频码率（kbps）").font(.headline)
+            let rates: [UInt32] = [64, 128, 192, 256]
+            SessionSegments(labels: rates.map { String($0) }, selected: rates.firstIndex(of: model.session.peer.audio?.kbps ?? 0) ?? -1, enabled: allowed(Caps.AUDIO)) { index in model.run { try await model.session.display.audio(rates[index]) } }
+        }
+    }
+    private var system: some View {
         Group {
             SessionCard {
-                Toggle("强制使用中转", isOn: Binding(get: { model.session.peer.relayOnly }, set: { enabled in model.run { try await model.session.setRelayOnly(enabled) } })).disabled(!model.session.peer.canForceRelay)
-                Picker("工具栏", selection: preference(\.toolbarVisibility)) { Text("5 秒自动收起").tag(ToolbarVisibility.globalHide); Text("始终展开").tag(ToolbarVisibility.neverHide) }
+                SessionNavigationRow(title: "锁定桌面", icon: "lock", enabled: controlling, arrow: false) { model.system(.lock) }; Divider()
+                SessionNavigationRow(title: "重启电脑", icon: "arrow.clockwise", enabled: model.canPower, arrow: false) { model.ask(.reboot) }; Divider()
+                SessionNavigationRow(title: "关机", icon: "power", enabled: model.canPower, arrow: false) { model.ask(.shutdown) }
             }
             SessionCard {
-                Text("操控指南").font(.headline)
-                Text("屏幕触控：点按、双击和拖动直接操作桌面；鼠标回退时长按右键、双指滚动。开启平板原生触控后，多点触控直接交给 Windows。\n\n鼠标指针：单指滑动移动指针，点按左键，双指点按右键、同向滑动滚动；快速双击后保持第二指按住可拖动。鼠标盘的“锁拖”允许单手持续拖拽，再点“释放”结束。\n\n双指张合缩放；缩放后双指同向移动平移画面，点击倍率胶囊复位。三指轻点打开键盘，三指横划切换显示器。\n\n拖动工具栏手柄可停靠四边，拖动鼠标按键栏中央握柄调整位置。PC 键盘按屏幕宽度自适应，顶部修饰键可粘滞组合，点“清除”释放。\n\n外接键盘保留 USB HID 键码；iPad 鼠标 / 触控板支持悬停、点击和滚轮。系统保留的快捷键可能由 iOS 优先处理。").font(.system(size: 13)).foregroundColor(.white.opacity(0.75))
+                SessionNavigationRow(title: "任务管理器", icon: "list.bullet.rectangle", enabled: controlling, arrow: false) { model.system(.taskManager) }; Divider()
+                SessionNavigationRow(title: "Ctrl + Alt + Del", icon: "keyboard", enabled: controlling, arrow: false) { model.system(.sas) }
             }
         }
     }
+    private var guide: some View {
+        Group {
+            guideCard("屏幕触控与多指手势", "单指可点击或拖动。原生触控由远端应用处理多指操作；鼠标回退时双指同向滑动滚动内容。直触模式可开启虚拟鼠标盘，支持拖动、收起及关闭。\n\n双指捏合缩放；放大后双指同向移动平移画面，点击倍率胶囊复位。三指轻点打开键盘，三指横划切屏。")
+            guideCard("鼠标指针模式", "单指滑动相对移动指针，并同步远端绝对坐标。轻点左键、双指轻点右键、双指滑动滚轮；快速双击并保持第二次按住可拖动。底部按键栏中央握柄可拖动，鼠标盘支持锁拖、收起及关闭。")
+            guideCard("快捷栏与悬浮球", "悬浮球可拖动并吸附四边，位置自动保存。点击展开快捷栏，再点击【操作】打开控制中心。多屏时点击【屏 n/N ↕】或上下滑动快捷栏切屏，可在【更多】调整自动隐藏。")
+            guideCard("外接键鼠与电脑键盘", "在【外设】查看外接键鼠、调整鼠标捕获与按键替代。iOS 系统保留的快捷键可能无法转发。电脑键盘自动选择紧凑、横屏或平板布局；修饰键可粘滞，点【清除】释放。组合键支持点选构造与手动编辑。")
+        }
+    }
+    private func guideCard(_ title: String, _ text: String) -> some View { SessionCard { Text(title).font(.headline); hint(text) } }
+    private func hint(_ text: String) -> some View { Text(text).font(.system(size: 12)).foregroundColor(.white.opacity(0.55)).fixedSize(horizontal: false, vertical: true) }
+    private func deviceNames(_ names: [String], empty: String) -> some View { ForEach(Array((names.isEmpty ? [empty] : names).enumerated()), id: \.offset) { _, name in hint(name) } }
+    private func nav(_ title: String, _ page: DrawerPage, subtitle: String? = nil, icon: String? = nil, enabled: Bool = true) -> some View { SessionNavigationRow(title: title, subtitle: subtitle, icon: icon, enabled: enabled) { model.open(page) } }
     private func preference<T>(_ path: WritableKeyPath<RemotePreferences, T>) -> Binding<T> { Binding(get: { model.preferences[keyPath: path] }, set: { value in model.updatePreferences { $0[keyPath: path] = value } }) }
     private func allowed(_ capability: String) -> Bool { model.session.peer.permissions.contains(capability) }
-    private func quick(_ title: String, _ icon: String, enabled: Bool = true, action: @escaping () -> Void) -> some View { Button(action: action) { VStack(spacing: 7) { Image(systemName: icon).font(.title3); Text(title).font(.system(size: 10)) }.frame(width: 56) }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.4) }
+    private func microphone(_ enabled: Bool) { model.run { try await model.session.setMicrophone(enabled) } }
+    private func qualityWire(_ quality: SessionJSON.Quality) -> Int32 { [SessionJSON.Quality.auto: Fpp.Quality.auto, .low: .low, .standard: .standard, .high: .high, .ultra: .ultra, .custom: .custom][quality]!.rawValue }
+    private func qualityJson(_ quality: Fpp.Quality) -> SessionJSON.Quality { switch quality { case .low: return .low; case .standard: return .standard; case .high: return .high; case .ultra: return .ultra; case .custom: return .custom; default: return .auto } }
+    private func quick(_ title: String, _ icon: String, selected: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) { VStack(spacing: 6) { Image(systemName: icon).font(.system(size: 24)); Text(title).font(.system(size: 11)) }.frame(width: 68, height: 68).background(selected ? SessionStyle.blue : SessionStyle.color(0xFF444A54)).cornerRadius(14) }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.48)
+    }
 }
 
 @MainActor struct SessionSlider: View {
@@ -171,7 +282,16 @@ import FarwingSessionCore
     let range: ClosedRange<Double>
     let step: Double
     let format: (Double) -> String
+    var endpoints: (String, String)? = nil
+    var preview: ((Double) -> String)? = nil
     let commit: (Double) -> Void
     @State private var draft: Double?
-    var body: some View { VStack(alignment: .leading) { HStack { Text(title); Spacer(); Text(format(draft ?? value)).font(.caption).foregroundColor(.gray) }; Slider(value: Binding(get: { min(max(draft ?? value, range.lowerBound), range.upperBound) }, set: { draft = $0 }), in: range, step: step, onEditingChanged: { editing in if !editing { if let draft { commit(draft) }; draft = nil } }) } }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack { Text(title); Spacer(); Text(format(draft ?? value)).font(.caption).foregroundColor(.gray) }
+            Slider(value: Binding(get: { min(max(draft ?? value, range.lowerBound), range.upperBound) }, set: { draft = $0 }), in: range, step: step, onEditingChanged: { editing in if !editing { if let draft { commit(draft) }; draft = nil } })
+            if let endpoints { HStack { Text(endpoints.0); Spacer(); Text(endpoints.1) }.font(.system(size: 11)).foregroundColor(.gray) }
+            if let preview { Text(preview(draft ?? value)).font(.system(size: 12)).foregroundColor(.gray) }
+        }
+    }
 }

@@ -19,8 +19,9 @@ import FarwingSessionCore
     private var pages: [PcKeyboardPage] { PcKeyboard.pages(variant) }
     var body: some View {
         VStack(spacing: 8) {
+            Capsule().fill(Color.white.opacity(0.35)).frame(width: 34, height: 4).padding(8).frame(maxWidth: .infinity).contentShape(Rectangle()).gesture(DragGesture().onEnded { if $0.translation.height > 35 { clear(); model.setPanel(.none) } }).accessibilityLabel("下滑收起键盘")
             HStack { Text("远控键盘").font(.headline); Spacer(); Button { clear(); model.setPanel(.none) } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭键盘") }
-            Picker("键盘模式", selection: $tab) { Text("输入法").tag(0); Text("组合键").tag(1); Text("全键盘").tag(2) }.pickerStyle(.segmented)
+            SessionSegments(labels: ["输入法", "组合键", "全键盘"], selected: tab, height: 34) { tab = $0 }.clipShape(Capsule())
             if !sticky.isEmpty { HStack { Text(combinationStatus(sticky)).font(.system(size: 11)); Spacer(); Button("清除", action: clear).font(.caption) }.padding(7).background(Color.blue.opacity(0.2)).clipShape(Capsule()) }
             if tab == 0 { ime }
             else { ScrollView { if tab == 1 { shortcuts } else { pc } } }

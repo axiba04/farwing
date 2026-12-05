@@ -64,3 +64,54 @@ export function unsupportedIosApis(source) {
     }
     return findings;
 }
+
+function closingBrace(code, open) {
+    let depth=1, end=open+1;
+    for(;end<code.length&&depth;end++) { if(code[end]==='{')depth++;if(code[end]==='}')depth--; }
+    return end-1;
+}
+export function inheritedViewProperties(source) {
+    const code=maskSwiftLiterals(source), findings=[];
+    const classes=[...code.matchAll(/\bclass\s+(\w+)\s*:\s*(?:UIKit\.)?(\w+)[^{]*\{/g)];
+    const views=new Set(['UIView','UIControl','UITextView','UITextField','UIScrollView','UIImageView','UIButton','UILabel']);
+    for(let pass=0;pass<classes.length;pass++)for(const c of classes)if(views.has(c[2]))views.add(c[1]);
+    const inherited=new Set(['center','frame','bounds','transform','alpha','backgroundColor','window','superview','subviews','layer','isHidden','isOpaque','isUserInteractionEnabled','contentMode','clipsToBounds','safeAreaInsets','layoutMargins','gestureRecognizers','tintColor','tag']);
+    for(const c of classes) {
+        if(!views.has(c[2]))continue;
+        const start=c.index+c[0].length, end=closingBrace(code,start-1);
+        const body=code.slice(start,end);let cursor=0,depth=0;
+        for(const binding of body.matchAll(/\b(?:var|let)\s+(`?\w+`?)/g)) {
+            for(;cursor<binding.index;cursor++){if(body[cursor]==='{')depth++;if(body[cursor]==='}')depth--;}
+            if(depth!==0||!inherited.has(binding[1].replaceAll('`','')))continue;
+            const prefix=body.slice(Math.max(body.lastIndexOf('\n',binding.index),body.lastIndexOf(';',binding.index))+1,binding.index);
+            if(/\boverride\b/.test(prefix))continue;
+            findings.push({index:start+binding.index,property:binding[1],type:c[1]});
+        }
+    }
+    return findings;
+}
+export function untypedRtcVoid(source) {
+    const code=maskSwiftLiterals(source),findings=[];
+    for(const call of code.matchAll(/\brtcAwait\s*\{/g)) {
+        const open=call.index+call[0].lastIndexOf('{'),body=code.slice(open+1,closingBrace(code,open));
+        if(!/\.success\s*\(\s*(?:\(\s*\)|Void\s*\(\s*\))\s*\)/.test(body))continue;
+        const prefix=code.slice(Math.max(0,call.index-200),call.index);
+        const explicitResult=/\b(?:let|var)\s+\w+\s*:\s*(?:Void|\(\s*\))\s*=\s*try[?!]?\s+await\s*$/.test(prefix);
+        const explicitCallback=/^\s*\(?\s*\w+\s*:\s*\(\s*Result\s*<\s*Void\s*,/.test(body);
+        if(!explicitResult&&!explicitCallback)findings.push({index:call.index});
+    }
+    return findings;
+}
+export function webRtcObjectIdentity(source) {
+    const code=maskSwiftLiterals(source),findings=[],names=new Set();
+    // Track explicitly typed wrappers and inferred casts. Swift-owned ForwardLeg and
+    // MetalDrawObserver still legitimately use identity, so do not ban === globally.
+    const rtc='RTC(?:PeerConnection|MediaStreamTrack|VideoTrack|AudioTrack|RtpReceiver|RtpSender|RtpTransceiver|DataChannel|MediaStream)';
+    for(const m of code.matchAll(new RegExp('\\b(\\w+)\\s*:\\s*(?:WebRTC\\.)?'+rtc+'\\b','g')))names.add(m[1]);
+    for(const m of code.matchAll(new RegExp('\\b(?:let|var)\\s+(\\w+)\\s*=\\s*[^;\\n{}]*?\\bas[?!]?\\s+(?:WebRTC\\.)?'+rtc+'\\b','g')))names.add(m[1]);
+    for(const m of code.matchAll(/([\w$]+(?:[?.!]+\w+)*[?!]?)\s*(===|!==)\s*([\w$]+(?:[?.!]+\w+)*[?!]?)/g)) {
+        const wrapper=expression=>expression.split(/[?.!]+/).some(n=>names.has(n))||(/\bimport WebRTC\b/.test(code)&&/\.(?:receiver|track)[?!]?$/.test(expression));
+        if(wrapper(m[1])||wrapper(m[3]))findings.push({index:m.index});
+    }
+    return findings;
+}

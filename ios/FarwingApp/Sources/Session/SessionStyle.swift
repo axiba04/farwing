@@ -3,12 +3,58 @@ import FarwingProtocol
 import FarwingSessionCore
 
 enum SessionStyle {
+    static let blue = color(0xFF3A7BFC)
     static let panel = Color(red: 20/255, green: 24/255, blue: 31/255).opacity(0.95)
     static let toolbar = Color(red: 20/255, green: 24/255, blue: 31/255).opacity(0.88)
     static let hud = Color(red: 20/255, green: 24/255, blue: 31/255).opacity(0.72)
     static let dialog = Color(red: 30/255, green: 34/255, blue: 43/255)
     static func color(_ argb: UInt32) -> Color { Color(red: Double((argb >> 16) & 255)/255, green: Double((argb >> 8) & 255)/255, blue: Double(argb & 255)/255, opacity: Double(argb >> 24)/255) }
     static func severity(_ value: QosSeverity) -> Color { color(hudColor(value)) }
+}
+@MainActor struct SessionSegments: View {
+    let labels: [String]
+    let selected: Int
+    var enabled = true
+    var height: CGFloat = 46
+    let select: (Int) -> Void
+    var body: some View {
+        HStack(spacing: 3) { ForEach(labels.indices, id: \.self) { index in
+            Button { select(index) } label: { Text(labels[index]).font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).frame(maxWidth: .infinity).frame(height: height).background(selected == index ? SessionStyle.blue : Color.white.opacity(0.08)).cornerRadius(8) }
+                .buttonStyle(.plain).accessibilityAddTraits(selected == index ? .isSelected : [])
+        } }.padding(3).background(Color.black.opacity(0.15)).cornerRadius(11).disabled(!enabled).opacity(enabled ? 1 : 0.45)
+    }
+}
+@MainActor struct SessionNavigationRow: View {
+    let title: String
+    var subtitle: String? = nil
+    var icon: String? = nil
+    var enabled = true
+    var selected = false
+    var arrow = true
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { HStack(spacing: 10) {
+            if let icon { Image(systemName: icon).frame(width: 24) }
+            Text(title); Spacer(minLength: 6)
+            if let subtitle { Text(subtitle).font(.system(size: 11)).foregroundColor(.white.opacity(0.55)).multilineTextAlignment(.trailing) }
+            if arrow { Image(systemName: "chevron.right").font(.system(size: 11)).foregroundColor(.gray) }
+            else if selected { Image(systemName: "checkmark").foregroundColor(SessionStyle.blue) }
+        }.font(.system(size: 14)).frame(minHeight: 34).padding(.horizontal, 4).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundColor(selected ? SessionStyle.blue : .white).disabled(!enabled).opacity(enabled ? 1 : 0.45)
+    }
+}
+@MainActor struct SessionToggle: View {
+    let title: String
+    @Binding var value: Bool
+    var enabled = true
+    var subtitle: String? = nil
+    var body: some View {
+        Toggle(isOn: $value) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.system(size: 14))
+                if let subtitle { Text(subtitle).font(.system(size: 11)).foregroundColor(.white.opacity(0.5)).fixedSize(horizontal: false, vertical: true) }
+            }
+        }.tint(SessionStyle.blue).disabled(!enabled).opacity(enabled ? 1 : 0.45)
+    }
 }
 @MainActor struct SessionCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
@@ -32,7 +78,6 @@ func remoteEntryPath(_ entry: Fpp.FileEntry, directory: String) -> String {
     return directory + (directory.contains("\\") ? "\\" : "/") + entry.name
 }
 enum SessionPanel: Equatable { case none, controls, keyboard, files, annotations }
-enum DrawerPage: String, CaseIterable { case home = "操作", display = "显示", security = "安全与权限", input = "外设与输入", more = "更多", network = "网络状态", advanced = "高级与指引" }
 enum SessionConfirmation: Equatable { case disconnect, background, reboot, shutdown, exclusive(UInt32, UInt32), removeDisplay(Int32) }
 enum DualTouchIntent: Equatable { case pending, pinch, pan, remote }
 enum ThreeFingerAction: Equatable { case none, keyboard, nextScreen, previousScreen }

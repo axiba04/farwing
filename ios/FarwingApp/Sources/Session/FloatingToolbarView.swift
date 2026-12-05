@@ -7,51 +7,71 @@ import FarwingSessionCore
     let size: CGSize
     @State private var drag = CGSize.zero
     @State private var suppressTapUntil: TimeInterval = 0
-    private let handle: CGFloat = 42
+    @State private var faded = false
+    @State private var fadeJob: Task<Void, Never>?
+    private let handle: CGFloat = 40
     private var edge: ToolbarDockEdge { ToolbarDockEdge(rawValue: model.preferences.toolbarDockEdge) ?? .right }
+    private var vertical: Bool { edge == .left || edge == .right }
     private var origin: CGPoint {
-        let p = toolbarDockPosition(edge: edge, ratio: model.preferences.toolbarDockRatio, size: Int(handle), width: Int(size.width), height: Int(size.height), edgeGap: 6)
-        return CGPoint(x: CGFloat(p.x) + drag.width, y: CGFloat(p.y) + drag.height)
+        let p = toolbarDockPosition(edge: edge, ratio: model.preferences.toolbarDockRatio, size: Int(handle), width: Int(size.width), height: Int(size.height), edgeGap: 8)
+        return CGPoint(x: min(max(CGFloat(p.x) + drag.width, 0), max(0, size.width-handle)), y: min(max(CGFloat(p.y) + drag.height, 0), max(0, size.height-handle)))
     }
     var body: some View {
-        if model.toolbar.state != .hidden {
-            ZStack(alignment: .topLeading) {
-                if model.toolbar.state == .expanded { rail.frame(width: 62).position(railCenter) }
-                Button { guard ProcessInfo.processInfo.systemUptime >= suppressTapUntil else { return }; model.toolbar.tapHandle(now: model.now); model.setPanel(model.panel == .controls ? .none : .controls) } label: {
-                    Image(systemName: "line.3.horizontal").font(.system(size: 20, weight: .semibold)).frame(width: handle, height: handle).background(SessionStyle.toolbar).clipShape(Circle())
-                }.buttonStyle(.plain).accessibilityLabel("远控工具栏，拖动可停靠四边")
-                    .position(x: origin.x + handle/2, y: origin.y + handle/2)
-                    .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { value in drag = value.translation; suppressTapUntil = ProcessInfo.processInfo.systemUptime + 0.3; model.interact() }.onEnded { _ in
-                        let dock = resolveToolbarDock(x: Float(origin.x), y: Float(origin.y), size: Int(handle), width: Int(size.width), height: Int(size.height), edgeGap: 6)
-                        withAnimation(.easeOut(duration: 0.18)) { model.updatePreferences { $0.toolbarDockEdge = dock.edge.rawValue; $0.toolbarDockRatio = dock.ratio }; drag = .zero }
+        ZStack(alignment: .topLeading) {
+            if model.toolbar.state == .collapsed {
+                Button { guard ProcessInfo.processInfo.systemUptime >= suppressTapUntil else { return }; model.tapHandle() } label: {
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 20)).frame(width: handle, height: handle)
+                        .background(SessionStyle.color(0xCC1E232B)).clipShape(Circle())
+                        .overlay(Circle().stroke(SessionStyle.color(0x55FFFFFF), lineWidth: 1/UIScreen.main.scale))
+                }.buttonStyle(.plain).opacity(faded ? 0.55 : 1).accessibilityLabel("展开快捷栏，拖动可停靠四边")
+                    .position(x: origin.x+handle/2, y: origin.y+handle/2)
+                    .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { value in
+                        fadeJob?.cancel(); faded = false; drag = value.translation; suppressTapUntil = ProcessInfo.processInfo.systemUptime+0.3
+                    }.onEnded { _ in
+                        let dock = resolveToolbarDock(x: Float(origin.x), y: Float(origin.y), size: Int(handle), width: Int(size.width), height: Int(size.height), edgeGap: 8)
+                        withAnimation(.easeOut(duration: 0.2)) { model.updatePreferences { $0.toolbarDockEdge = dock.edge.rawValue; $0.toolbarDockRatio = dock.ratio }; drag = .zero }; scheduleFade()
                     })
-            }.foregroundColor(.white)
+            } else if model.toolbar.state == .expanded {
+                rail.frame(width: vertical ? 60 : size.width, height: vertical ? size.height : 56)
+                    .background(SessionStyle.color(0xD914181F))
+                    .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+                        model.interact(); if abs(value.translation.height) >= 48 && abs(value.translation.height) > abs(value.translation.width) { model.switchScreen(value.translation.height < 0 ? 1 : -1) }
+                    })
+                    .position(x: vertical ? (edge == .right ? size.width-30 : 30) : size.width/2, y: vertical ? size.height/2 : (edge == .bottom ? size.height-28 : 28))
+            }
+        }.foregroundColor(.white).onAppear(perform: scheduleFade)
+            .onChange(of: model.toolbar.state) { _ in scheduleFade() }.onDisappear { fadeJob?.cancel() }
+    }
+    @ViewBuilder private var rail: some View {
+        if vertical { VStack(spacing: 0) { indicator; buttons } }
+        else { HStack(spacing: 0) { indicator; buttons } }
+    }
+    @ViewBuilder private var indicator: some View {
+        let screens = model.session.peer.displays?.displays ?? []
+        if screens.count > 1 {
+            Button("屏 \((screens.firstIndex { $0.id == model.screen?.id } ?? 0)+1)/\(screens.count) ↕") { model.interact(); model.switchScreen() }
+                .font(.system(size: 10)).frame(width: vertical ? 60 : 62, height: vertical ? 32 : 56)
         }
     }
-    private var railHeight: CGFloat { CGFloat(model.preferences.microphoneShortcut ? 6 : 5)*46 + (screens.count > 1 ? 25 : 0) }
-    private var railCenter: CGPoint {
-        let x = edge == .right ? size.width - 38 : edge == .left ? 38 : min(max(origin.x + 21, 38), max(38, size.width - 38))
-        let y = edge == .top ? 58 + railHeight/2 : edge == .bottom ? size.height - 58 - railHeight/2 : min(max(origin.y + 64 + railHeight/2, railHeight/2 + 8), max(railHeight/2 + 8, size.height - railHeight/2 - 8))
-        return CGPoint(x: x, y: y)
-    }
-    private var screens: [Fpp.Display] { model.session.peer.displays?.displays ?? [] }
-    private var rail: some View {
-        VStack(spacing: 0) {
-            if screens.count > 1 { Button("屏 \((screens.firstIndex { $0.id == model.screen?.id } ?? 0)+1)/\(screens.count) ↕") { model.switchScreen() }.font(.system(size: 10)).frame(height: 25) }
-            item("操作", "slider.horizontal.3") { model.setPanel(.controls) }
+    private var buttons: some View {
+        Group {
+            item("操作", "slider.horizontal.3", selected: model.panel == .controls) { model.tapOperations() }
             item("键盘", "keyboard") { model.setPanel(.keyboard) }
-            item("显示桌面", "rectangle") { model.system(.showDesktop) }
-            item("所有窗口", "square.on.square") { model.system(.taskView) }
-            if model.preferences.microphoneShortcut { item("麦克风", model.session.peer.microphoneOn ? "mic.fill" : "mic.slash") { model.run { try await model.session.setMicrophone(!model.session.peer.microphoneOn) } } }
-            item("断开", "xmark.circle") { model.ask(.disconnect) }
-        }.padding(.vertical, 4).background(SessionStyle.toolbar).cornerRadius(12)
-            .simultaneousGesture(DragGesture(minimumDistance: 22).onEnded { value in if abs(value.translation.height) > abs(value.translation.width) { model.switchScreen(value.translation.height > 0 ? 1 : -1) } })
+            item("显示桌面", "rectangle", enabled: model.hasControl) { model.setPanel(.none); model.system(.showDesktop) }
+            item("所有窗口", "square.on.square", enabled: model.hasControl) { model.setPanel(.none); model.system(.taskView) }
+        }
     }
-    private func item(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button { model.interact(); action() } label: { VStack(spacing: 4) { Image(systemName: icon).font(.system(size: 17)); Text(title).font(.system(size: 10)) }.frame(width: 62, height: 46) }.buttonStyle(.plain)
+    private func item(_ title: String, _ icon: String, selected: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button { model.interact(); action() } label: {
+            VStack(spacing: 6) { Image(systemName: icon).font(.system(size: 22)); Text(title).font(.system(size: 10)) }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundColor(selected ? SessionStyle.blue : .white).disabled(!enabled).opacity(enabled ? 1 : 0.45)
+    }
+    private func scheduleFade() {
+        fadeJob?.cancel(); faded = false
+        guard model.toolbar.state == .collapsed else { return }
+        fadeJob = Task { try? await sleepMilliseconds(2_000); guard !Task.isCancelled else { return }; withAnimation(.easeOut(duration: 0.2)) { faded = true } }
     }
 }
-
 @MainActor struct MouseFloatingControlsView: View {
     @ObservedObject var model: SessionViewModel
     let size: CGSize

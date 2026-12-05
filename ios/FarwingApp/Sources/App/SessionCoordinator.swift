@@ -9,6 +9,7 @@ import FarwingSessionCore
     let id = UUID(), title: String, purpose: API.Purpose, watchOnly: Bool, devicePreferenceKey: String
     let session: ControllerSession
     let transfers: SessionTransferManager
+    var relaunch: ((Bool) async throws -> Void)?
     var displayRestore = SessionDisplayRestore(), requestedControl = false
     var observations = Set<AnyCancellable>()
     init(title: String, purpose: API.Purpose, watchOnly: Bool, key: String, session: ControllerSession) {
@@ -21,6 +22,7 @@ import FarwingSessionCore
     @Published private(set) var isPresented = true
     private let repository: FarwingRepository, runtime: WebRtcRuntime, launches = AsyncMutex()
     private var accountObserver: AnyCancellable?
+    private var closingSessions = Set<UUID>()
     init(repository: FarwingRepository, runtime: WebRtcRuntime) {
         self.repository = repository; self.runtime = runtime
         accountObserver = repository.$preferences.map { AccountIdentity(server: $0.server, credentials: $0.credentials, local: $0.lanOnly) }.removeDuplicates().dropFirst().sink { [weak self] _ in
@@ -58,15 +60,29 @@ import FarwingSessionCore
     private func launch(title: String, purpose: API.Purpose, watchOnly: Bool, key: String, visit: String, connector: @escaping SessionConnector) async throws {
         try await launches.withLock { try await self.launchSerial(title: title, purpose: purpose, watchOnly: watchOnly, key: key, visit: visit, connector: connector) }
     }
-    private func launchSerial(title: String, purpose: API.Purpose, watchOnly: Bool, key: String, visit: String, connector: @escaping SessionConnector) async throws {
-        await stop(); try Task.checkCancellation()
+    private func launchSerial(title: String, purpose: API.Purpose, watchOnly: Bool, key: String, visit: String, connector: @escaping SessionConnector, initialRelay: Bool = false, replacing: UUID? = nil) async throws {
+        if let replacing, let previous = current, previous.id == replacing {
+            // Keep the cover presented while replacing an ended session. A transient nil
+            // can finish dismissing the old cover after the new connection has started.
+            previous.observations.removeAll(); await previous.transfers.dispose(); await previous.session.stop()
+            guard current?.id == replacing, !closingSessions.contains(replacing) else { throw CancellationError() }
+        } else { await stop() }
+        try Task.checkCancellation()
         let screen = UIScreen.main.nativeBounds, prefs = repository.preferences
         let video = purpose == .desktop || purpose == .diagnostics || purpose == .camera
         let decoders = video ? runtime.decoders : []
         guard !video || !decoders.isEmpty else { throw AppFailure("此设备没有可用的 H.264 / AV1 解码器") }
         let options = SessionJSON.ConnectOptions(decoders: decoders, display: SessionJSON.LocalDisplay(width: UInt32(screen.width), height: UInt32(screen.height), scale: 100), stream: DecoderCapabilities.stream(prefs.effectiveStream(key, watchOnly: watchOnly), decoders: decoders))
-        let session = ControllerSession(runtime: runtime, key: repository.key, connector: connector, options: options, purpose: purpose, visit: visit, preferences: prefs.remote)
+        let session = ControllerSession(runtime: runtime, key: repository.key, connector: connector, options: options, purpose: purpose, visit: visit, preferences: prefs.remote, initialRelay: initialRelay)
         let remote = RemoteSession(title: title, purpose: purpose, watchOnly: watchOnly, key: key, session: session); current = remote; isPresented = true
+        let previousId = remote.id
+        remote.relaunch = { [weak self] relay in
+            guard let self else { return }
+            try await self.launches.withLock {
+                guard self.current?.id == previousId else { return }
+                try await self.launchSerial(title: title, purpose: purpose, watchOnly: watchOnly, key: key, visit: visit, connector: connector, initialRelay: relay, replacing: previousId)
+            }
+        }
         remote.transfers.$items.combineLatest(remote.transfers.$importing).sink { [weak self, weak remote] items, importing in
             guard let self, let remote, self.current === remote, !self.isPresented, purpose == .files, !importing,
                   !items.isEmpty, items.allSatisfy({ !$0.preparing && ($0.state == .complete || $0.state == .cancelled) }) else { return }
@@ -93,8 +109,15 @@ import FarwingSessionCore
     }
     func stop(id: UUID? = nil) async {
         guard let remote = current, id == nil || id == remote.id else { return }
+        guard closingSessions.insert(remote.id).inserted else { return }; defer { closingSessions.remove(remote.id) }
         remote.observations.removeAll(); await remote.transfers.dispose(); await remote.session.stop(); if current === remote { current = nil; isPresented = false }
     }
     func continueTransfers(id: UUID) { guard let remote = current, remote.id == id, remote.transfers.activeCount > 0 else { return }; remote.transfers.allowBackground(); isPresented = false }
     func resume() { if current != nil { isPresented = true } }
+    func reconnect(id: UUID, relay: Bool = false) async throws {
+        guard let remote = current, remote.id == id else { return }
+        if remote.session.state.ended { try await remote.relaunch?(relay) }
+        else if relay { try await remote.session.setRelayOnly(true) }
+        else { try await remote.session.reconnect() }
+    }
 }

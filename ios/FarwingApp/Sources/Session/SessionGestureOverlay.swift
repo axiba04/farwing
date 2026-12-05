@@ -31,6 +31,7 @@ import FarwingSessionCore
     private var longPress: Task<Void, Never>?
     private var hardwareButtons: [ObjectIdentifier: UInt32] = [:]
     private var enabled = false
+    private var capturingMouse = false
     private var heldKeys = Set<UInt32>()
     override var canBecomeFirstResponder: Bool { true }
     init(model: SessionViewModel) {
@@ -43,8 +44,9 @@ import FarwingSessionCore
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     func update(_ value: SessionViewModel) {
-        let changed = mode != value.preferences.mode() || (box != nil && box?.screenId != value.viewport?.screenId)
+        let changed = mode != value.preferences.mode() || (box != nil && box?.screenId != value.viewport?.screenId) || capturingMouse != value.peripherals.capturing
         if changed || enabled && !value.gesturesEnabled { releaseAll() }
+        capturingMouse = value.peripherals.capturing
         model = value; enabled = value.gesturesEnabled; mode = value.preferences.mode()
         if enabled && value.panel != .keyboard && window != nil && !isFirstResponder { becomeFirstResponder() }
     }
@@ -63,7 +65,8 @@ import FarwingSessionCore
             if contact.type == .indirectPointer {
                 let button = event?.buttonMask.contains(.secondary) == true ? RemoteInputEngine.right : event?.buttonMask.contains(.primary) == false && !(event?.buttonMask.isEmpty ?? true) ? RemoteInputEngine.middle : RemoteInputEngine.left
                 hardwareButtons[key] = button
-                model.inputQueue.send { input in try await input.absolute(viewport: current, x: point.x, y: point.y); try await input.mouse(owner: "hardware-pointer", button: button, down: true, viewport: current) }; continue
+                let captured = capturingMouse
+                model.inputQueue.send { input in if !captured { try await input.absolute(viewport: current, x: point.x, y: point.y) }; try await input.mouse(owner: "hardware-pointer", button: button, down: true, viewport: current) }; continue
             }
             if points.isEmpty {
                 guard mode != .directTouch || current.containsPoint(x: point.x, y: point.y) else { continue }
@@ -95,7 +98,7 @@ import FarwingSessionCore
         guard enabled, let model else { return }; let previous = points
         for contact in touches {
             let key = ObjectIdentifier(contact), point = contact.location(in: self)
-            if hardwareButtons[key] != nil, let box = model.viewport { model.inputQueue.send { try await $0.absolute(viewport: box, x: point.x, y: point.y) }; continue }
+            if hardwareButtons[key] != nil { if !capturingMouse, let box = model.viewport { model.inputQueue.send { try await $0.absolute(viewport: box, x: point.x, y: point.y) } }; continue }
             if points[key] != nil { points[key] = point }
         }
         if let point = points.values.first, hypot(point.x - first.x, point.y - first.y) > 8 { longPress?.cancel() }
@@ -167,7 +170,7 @@ import FarwingSessionCore
         for key in heldKeys { model?.inputQueue.send { try await $0.physicalKey(physical: Int(key), usage: HidKeyMap.keyboard(Int(key)), down: false) } }; heldKeys.removeAll()
     }
     @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
-        guard enabled, let model, let viewport = model.viewport else { return }; let point = recognizer.location(in: self)
+        guard enabled, let model, !model.peripherals.capturing, let viewport = model.viewport else { return }; let point = recognizer.location(in: self)
         if recognizer.state == .began || recognizer.state == .changed { model.inputQueue.send { try await $0.absolute(viewport: viewport, x: point.x, y: point.y) } }
     }
     @objc private func scrolled(_ recognizer: UIPanGestureRecognizer) {

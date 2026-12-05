@@ -62,6 +62,7 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
     let viewport: VideoViewport?
     let fill: Bool
     let rendered: (Int64?) -> Void
+    let onVideoSize: (Int, Int) -> Void
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> UIView {
         let root = UIView(); root.backgroundColor = .black; root.clipsToBounds = true; root.isUserInteractionEnabled = false
@@ -69,7 +70,7 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
         return root
     }
     func updateUIView(_ root: UIView, context: Context) {
-        let coordinator = context.coordinator; coordinator.report = rendered
+        let coordinator = context.coordinator; coordinator.report = rendered; coordinator.onVideoSize = onVideoSize
         coordinator.bind(track, screen: screenId)
         coordinator.view?.videoContentMode = fill ? .scaleAspectFill : .scaleAspectFit
         if let box = viewport { coordinator.view?.frame = CGRect(x: box.left, y: box.top, width: box.width, height: box.height) }
@@ -88,6 +89,7 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
         private var lastSize = CGSize.zero
         private var lastTimestamp: Int64?
         var report: (Int64?) -> Void = { _ in }
+        var onVideoSize: (Int, Int) -> Void = { _, _ in }
         func bind(_ value: RTCVideoTrack?, screen: Int32) {
             guard track?.trackId != value?.trackId || self.screen != screen else { return }
             revision += 1
@@ -95,12 +97,12 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
             if let metal, let drawObserver, metal.delegate === drawObserver { metal.delegate = drawObserver.original }
             drawObserver = nil; self.metal = nil; track = value; self.screen = screen; lastSize = .zero; lastTimestamp = nil
             let generation = revision
-            DispatchQueue.main.async { [weak self] in guard let self, self.revision == generation else { return }; self.report(nil) }
+            DispatchQueue.main.async { [weak self] in guard let self, self.revision == generation else { return }; self.report(nil); self.onVideoSize(0, 0) }
             guard let value else { bridge = nil; return }
             let renderer = MetalFrameBridge { [weak self] frame in
                 guard let self, self.revision == generation, let view = self.view else { return }
                 let size = CGSize(width: CGFloat(frame.width), height: CGFloat(frame.height))
-                if size != self.lastSize { self.lastSize = size; view.setSize(size) }
+                if size != self.lastSize { self.lastSize = size; view.setSize(size); self.onVideoSize(Int(frame.width), Int(frame.height)) }
                 view.renderFrame(frame); self.installObserver()
                 if self.lastTimestamp != frame.timeStampNs { self.lastTimestamp = frame.timeStampNs; self.drawObserver?.submitted += 1 }
             }

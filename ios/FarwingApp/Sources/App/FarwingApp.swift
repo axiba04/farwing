@@ -7,6 +7,7 @@ import SwiftUI
     func load() { do { container = try AppContainer(); failure = nil } catch { failure = userMessage(error) } }
 }
 @main @MainActor struct FarwingApp: App {
+    @UIApplicationDelegateAdaptor(FarwingAppDelegate.self) private var delegate
     @StateObject private var bootstrap = AppBootstrap()
     var body: some Scene {
         WindowGroup {

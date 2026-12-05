@@ -60,7 +60,7 @@ node ios/Packages/FarwingCore/Tools/check-app-contracts.mjs
 node ios/Packages/FarwingCore/Tools/check-source-audit.test.mjs
 ```
 
-`parser-node_modules` 需要 `web-tree-sitter@0.20.8` 和 `tree-sitter-wasms@0.1.13`。检查器跳过 `.build` / `build` 等生成目录，覆盖全部 iOS Swift 源文件的多变量属性包装器声明与已知不兼容 iOS 16.0 的 API；另校验 DTO 构造参数顺序、跨包协议类型和常量。
+`parser-node_modules` 需要 `web-tree-sitter@0.20.8` 和 `tree-sitter-wasms@0.1.13`。检查器跳过 `.build` / `build` 等生成目录，覆盖全部 iOS Swift 源文件的多变量属性包装器声明与已知不兼容 iOS 16.0 的 API；另校验 DTO 构造参数顺序、跨包协议类型和常量。源码检查还覆盖 UIView 子类覆盖继承属性、未显式标注 Void 的 rtcAwait，以及已识别的 WebRTC 包装对象身份比较；这些词法检查不能替代编译器。
 
 本阶段开发环境为 Windows，**没有执行 Swift / Xcode 编译、XCTest 或 IPA 打包**。语法树、源码契约、YAML / plist 检查不替代 Apple SDK 类型检查及真机互通验证。工作流在推送后才会执行真实构建。
 
@@ -103,3 +103,21 @@ node ios/Packages/FarwingCore/Tools/check-source-audit.test.mjs
 - `Resources/Farwing.entitlements`、三个既有静态检查脚本及本 README。
 
 上述 `App/`、`RTC/`、`UI/` 路径均位于 `FarwingApp/Sources/`。本阶段未改 Android / Rust，未执行 git commit。
+
+## Android 交互对齐
+
+工具栏改为四边贴边的四按钮快捷栏：点击收起手柄只展开快捷栏，再点击“操作”打开控制中心。控制中心实现方案逐项列出的 18 个页面与逐级返回；显示参数只要求观看权限，画质使用 Mbps 与 MB/分钟流量估算。旋转使用 iOS 16 场景几何请求，退出会话恢复默认方向范围。外设页通过 GameController 感知键鼠，并支持前台持控时捕获鼠标。
+
+画面尺寸优先采用真实解码帧，软键盘坐标转换到当前窗口后计算遮挡；断线卡片支持重新创建结束的会话，卡顿提示消费 QosLagAdvisor。连接状态与延迟中转重协商已接入，receiverId / trackId 绑定保持不变。协助页、设置页与各列表的独立刷新状态同步调整。
+
+本轮新增文件：
+
+- `FarwingApp/Sources/App/OrientationLockController.swift`
+- `FarwingApp/Sources/RTC/RelayNegotiationPolicy.swift`
+- `FarwingApp/Sources/Session/SessionParityPolicy.swift`
+- `FarwingApp/Sources/Session/SessionPeripherals.swift`
+- `FarwingApp/Tests/SessionParityTests.swift`
+
+修改范围：`App/FarwingApp` / `SessionCoordinator`，`RTC/ControllerSession` / `RtcObserver`，会话工具栏、抽屉、样式、ViewModel、画面、键盘、输入与 HUD，`UI/DevicesViews` / `AssistAndLanViews` / `ProfileViews` / `SettingsView` / `Components`，核心包输入与工具栏状态机、两份核心测试，以及源码契约检查器。
+
+本轮新增 24 个 XCTest 方法并调整 1 个既有断言；App 层共 96 个、核心包共 409 个方法。静态检查覆盖 134 个 Swift 文件、604 处构造调用、378 处协议类型与常量引用，均无发现；源码检查器 50 个回归样例通过。Windows 本机未运行 XCTest / Xcode 编译，需在 macOS 验证。没有提交或推送代码。

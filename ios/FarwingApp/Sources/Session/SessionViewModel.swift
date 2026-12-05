@@ -12,7 +12,12 @@ import FarwingSessionCore
     let coordinator: SessionCoordinator
     let inputQueue: SessionInputQueue
     @Published var panel = SessionPanel.none
-    @Published var drawerPage = DrawerPage.home
+    @Published var navigation = SessionControlNavigation()
+    var drawerPage: DrawerPage { navigation.page }
+    let peripherals = SessionPeripherals()
+    @Published private(set) var decodedSize: CGSize?
+    @Published private(set) var lagAdvice: LagAdvice?
+    private var lagAdvisor = QosLagAdvisor()
     @Published var confirmation: SessionConfirmation?
     @Published var message: String?
     @Published var transform = SessionViewportMath.Transform()
@@ -40,12 +45,14 @@ import FarwingSessionCore
     var screen: Fpp.Display? { session.peer.displays?.displays.first { $0.id == session.peer.displays?.active } }
     var track: RTCVideoTrack? { session.video[Int(screen?.track ?? 0)] }
     var geometry: SessionViewportMath.Geometry? {
-        try? SessionViewportMath.Geometry(width: Int(stageSize.width), height: Int(stageSize.height), videoWidth: screen.map { Int($0.width) } ?? max(session.qos.width ?? 1920, 1), videoHeight: screen.map { Int($0.height) } ?? max(session.qos.height ?? 1080, 1), fill: displayPreference.fillScreen)
+        let size = videoGeometrySize(decoded: decodedSize, screen: screen)
+        return try? SessionViewportMath.Geometry(width: Int(stageSize.width), height: Int(stageSize.height), videoWidth: Int(size.width), videoHeight: Int(size.height), fill: displayPreference.fillScreen)
     }
     var viewport: VideoViewport? { try? geometry?.viewport(screen: screen?.id ?? 0, transform: transform) }
     var hasControl: Bool { session.controlReady && session.peer.controlHeld && !watchOnly && resumed && confirmation == nil }
     var gesturesEnabled: Bool { hasControl && (panel == .none || panel == .keyboard) }
     var canDisplay: Bool { session.peer.permissions.contains(Caps.DISPLAY) && session.peer.features.contains(FppFeature.DISPLAY_CONFIG) }
+    var canConfigureVideo: Bool { videoConfigurationAllowed(permissions: session.peer.permissions) }
     var canVirtual: Bool { session.peer.permissions.contains(Caps.DISPLAY) && session.peer.features.contains(FppFeature.DISPLAY_VIRTUAL) }
     var canPower: Bool { repository.account && session.peer.permissions.contains(Caps.POWER) && !session.hostDeviceId.isEmpty && !remote.devicePreferenceKey.hasPrefix("lan:") }
     var network: SessionNetworkStatus {
@@ -57,9 +64,12 @@ import FarwingSessionCore
         inputQueue.onError = { [weak self] text in self?.toast(text); self?.updateGate() }
         remote.session.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &observations)
         repository.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &observations)
+        peripherals.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &observations)
+        session.$qos.sink { [weak self] snapshot in guard let self else { return }; self.lagAdvice = self.session.state == .playing && self.resumed ? self.lagAdvisor.sample(snapshot, nowMs: self.now) : nil }.store(in: &observations)
     }
     func start() {
         guard !mounted else { return }; mounted = true
+        peripherals.start(self)
         tasks.append(Task { [weak self, engine = session.annotation] in for await value in engine.state.stream() { guard let self else { return }; self.annotation = value } })
         tasks.append(Task { [weak self, engine = session.input] in for await value in engine.localPointer.stream() { guard let self else { return }; self.localPointer = value } })
         tasks.append(Task { [weak self, engine = session.clipboard] in for await text in engine.remoteText.stream() { guard let self else { return }; if self.clipboardSync && self.resumed { UIPasteboard.general.string = text } } })
@@ -77,6 +87,7 @@ import FarwingSessionCore
     }
     func stopUI() {
         mounted = false; tasks.forEach { $0.cancel() }; tasks.removeAll(); messageJob?.cancel()
+        peripherals.stop(); OrientationLockController.shared.restore()
         inputQueue.release(); session.renderedFrames(nil)
     }
     var now: Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1_000) }
@@ -84,11 +95,22 @@ import FarwingSessionCore
     func run(_ work: @escaping @MainActor () async throws -> Void) { Task { do { try await work() } catch is CancellationError {} catch { toast(userMessage(error)) } } }
     func setPanel(_ value: SessionPanel) {
         let previous = panel; panel = value
+        if value == .controls && previous != .controls { navigation.reset() }
         if previous == .annotations && value != .annotations { run { try await self.session.annotation.show(false) } }
         if value == .annotations { run { try await self.session.annotation.show(true) } }
         updateGate(); updateToolbar()
     }
-    func foreground(_ active: Bool) { resumed = active; if !active { inputQueue.release() }; updateGate() }
+    func foreground(_ active: Bool) { resumed = active; if !active { inputQueue.release(); resetLag() }; updateGate() }
+    func open(_ page: DrawerPage) { navigation.open(page) }
+    func back() { if !navigation.back() { setPanel(.none) } }
+    func tapHandle() { toolbar.tapHandle(now: now) }
+    func tapOperations() { toolbar.tapOperations(now: now); setPanel(toolbar.panelOpen ? .controls : .none) }
+    func dismissControls() { toolbar.tapOutside(now: now); setPanel(.none) }
+    func rotate() { OrientationLockController.shared.toggle { [weak self] in self?.toast($0) } }
+    func resetLag() { lagAdvisor.reset(); lagAdvice = nil }
+    func ignoreLag() { lagAdvisor.ignore(nowMs: now); lagAdvice = nil }
+    func reconnect(relay: Bool = false) { run { try await self.coordinator.reconnect(id: self.remote.id, relay: relay) } }
+    func videoSize(_ width: Int, _ height: Int) { let size = width > 0 && height > 0 ? CGSize(width: CGFloat(width), height: CGFloat(height)) : nil; if decodedSize != size { decodedSize = size; transform = geometry?.constrain(transform) ?? .init() } }
     func updateGate() {
         let allow = resumed && !watchOnly && confirmation == nil && (panel == .none || panel == .keyboard)
         let session = session; inputQueue.send { _ in await session.setInputFocus(allow) }
@@ -99,7 +121,7 @@ import FarwingSessionCore
     func resize(_ size: CGSize) { if stageSize != size { stageSize = size; transform = geometry?.constrain(transform) ?? .init() } }
     func pan(_ dx: CGFloat, _ dy: CGFloat) { transform = geometry?.constrain(.init(zoom: transform.zoom, panX: transform.panX + Float(dx), panY: transform.panY + Float(dy))) ?? transform }
     func pinch(_ factor: CGFloat, from: CGPoint, to: CGPoint) { transform = geometry?.pinch(transform: transform, factor: Float(factor), oldX: Float(from.x), oldY: Float(from.y), x: Float(to.x), y: Float(to.y)) ?? transform }
-    func screenChanged() { if displayIdentity != screen?.id { displayIdentity = screen?.id; firstRendered = false; resetZoom(); session.renderedFrames(nil) } }
+    func screenChanged() { if displayIdentity != screen?.id { displayIdentity = screen?.id; decodedSize = nil; firstRendered = false; resetZoom(); resetLag(); session.renderedFrames(nil) } }
     func rendered(_ count: Int64?) { session.renderedFrames(count); firstRendered = count.map { $0 > 0 } ?? false }
     func updatePreferences(_ change: (inout RemotePreferences) -> Void) {
         do { try repository.updatePreferences { change(&$0.remote) }; let value = preferences; run { try await self.session.updatePreferences(value) } }
@@ -108,20 +130,22 @@ import FarwingSessionCore
     func saveDisplay(_ global: (inout RemotePreferences) -> Void = { _ in }, device: (inout DeviceDisplayPreference) -> Void) {
         do { try repository.updatePreferences { global(&$0.remote); $0.updateDeviceDisplayPref(remote.devicePreferenceKey, device) } } catch { toast(userMessage(error)) }
     }
-    func fps(_ fps: UInt32) { run { try await self.session.display.stream(Fpp.StreamRequest(fps: fps)); self.saveDisplay({ $0.fps = fps }, device: { $0.fps = fps }) } }
+    func fps(_ fps: UInt32) { guard canConfigureVideo else { return }; run { try await self.session.display.stream(Fpp.StreamRequest(fps: fps)); self.saveDisplay({ $0.fps = fps }, device: { $0.fps = fps }) } }
     func quality(_ value: SessionJSON.Quality, kbps: UInt32? = nil) {
+        guard canConfigureVideo else { return }
         let rate = UInt32(snapBitrateKbps(Int(kbps ?? displayPreference.customBitrateKbps)))
         let wire = [SessionJSON.Quality.auto: Fpp.Quality.auto, .low: .low, .standard: .standard, .high: .high, .ultra: .ultra, .custom: .custom][value]!
         run { try await self.session.display.stream(Fpp.StreamRequest(quality: wire.rawValue, bitrateKbps: value == .custom ? rate : 0)); self.saveDisplay({ $0.quality = value; $0.customBitrateKbps = rate }, device: { $0.quality = value; $0.customBitrateKbps = rate }) }
     }
-    func codec(_ value: SessionJSON.Codec?) { run { try await self.session.display.stream(Fpp.StreamRequest(codec: value.map { $0 == .h264 ? Fpp.Codec.h264.rawValue : Fpp.Codec.av1.rawValue } ?? Fpp.Codec.unspecified.rawValue)); self.updatePreferences { $0.codec = value } } }
+    func codec(_ value: SessionJSON.Codec?) { guard canConfigureVideo else { return }; run { try await self.session.display.stream(Fpp.StreamRequest(codec: value.map { $0 == .h264 ? Fpp.Codec.h264.rawValue : Fpp.Codec.av1.rawValue } ?? Fpp.Codec.unspecified.rawValue)); self.updatePreferences { $0.codec = value } } }
+    func stream(_ request: Fpp.StreamRequest) { guard canConfigureVideo else { return }; run { try await self.session.display.stream(request) } }
     func fill(_ value: Bool) { saveDisplay({ $0.fillScreen = value }, device: { $0.fillScreen = value }); resetZoom() }
     func capture(_ id: Int32) { firstRendered = false; toast("正在切换至 " + (session.peer.displays?.displays.first { $0.id == id }.map(screenTitle) ?? "屏幕")); run { try await self.session.display.capture(id); self.saveDisplay(device: { $0.screenId = Int(id) }) } }
     func switchScreen(_ step: Int = 1) { let screens = session.peer.displays?.displays ?? []; guard screens.count > 1 else { return }; let index = screens.firstIndex { $0.id == screen?.id } ?? 0; capture(screens[(index + step % screens.count + screens.count) % screens.count].id) }
     func resolution(_ size: Fpp.Size) { guard let screen else { return }; run { try await self.session.display.setMode(screen.id, width: size.width, height: size.height); self.saveDisplay(device: { $0.screenId = Int(screen.id); $0.width = size.width; $0.height = size.height }) } }
     func scale(_ percent: UInt32) { guard let screen else { return }; run { try await self.session.display.setScale(screen.id, scale: percent); self.saveDisplay(device: { $0.screenId = Int(screen.id); $0.scale = percent }) } }
-    func cursor(_ enabled: Bool) { run { try await self.session.display.stream(Fpp.StreamRequest(cursor: CursorPolicy.remoteCursorCaptureWanted(userWantsCursor: enabled))); self.wantsCursor = enabled } }
-    func watch(_ enabled: Bool) { watchOnly = enabled; updateGate(); if enabled { run { try await self.session.requestControl(false) } } else { run { try await self.session.requestControl(true) } } }
+    func cursor(_ enabled: Bool) { guard canConfigureVideo else { return }; run { try await self.session.display.stream(Fpp.StreamRequest(cursor: CursorPolicy.remoteCursorCaptureWanted(userWantsCursor: enabled))); self.wantsCursor = enabled } }
+    func watch(_ enabled: Bool) { watchOnly = enabled; if enabled { setPanel(.none) }; updateGate(); run { do { try await self.session.requestControl(!enabled) } catch { self.watchOnly = !self.session.peer.controlHeld; self.updateGate(); throw error } } }
     func system(_ command: Fpp.SystemCommand) { run { guard self.session.controlReady && self.session.peer.controlHeld else { throw AppFailure("请先获取控制权") }; try await self.session.input.setControl(true); defer { self.updateGate() }; try await self.session.input.command(command) } }
     func clipboardAuto(_ enabled: Bool) { clipboardSync = enabled; run { await self.session.clipboard.setAuto(enabled) } }
     func clipboard(_ pull: Bool) {
@@ -145,8 +169,8 @@ import FarwingSessionCore
                 await self.coordinator.stop(id: self.remote.id)
             case .background: self.coordinator.continueTransfers(id: self.remote.id)
             case .reboot, .shutdown: try await self.repository.power(self.session.hostDeviceId, value == .reboot ? .reboot : .shutdown); self.toast("电源指令已发送")
-            case .exclusive(let width, let height): try await self.session.display.addVirtual(width: width, height: height, exclusive: true)
-            case .removeDisplay(let id): try await self.session.display.removeDisplay(id)
+            case .exclusive(let width, let height): try await self.session.display.addVirtual(width: width, height: height, exclusive: true); self.back()
+            case .removeDisplay(let id): try await self.session.display.removeDisplay(id); self.back()
             }
             self.updateGate()
         }

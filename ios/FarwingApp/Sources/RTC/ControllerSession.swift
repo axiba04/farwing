@@ -28,6 +28,7 @@ enum ControllerEvent {
     case started(RealtimeJSON.SessionStarted)
     case signal(RealtimeJSON.Envelope), link(SignalingState), frame(FppFrame), hello(Fpp.Hello?), channels(Set<String>)
     case ice(RTCIceConnectionState), candidate(RTCIceCandidate), channel(RTCDataChannel), track(String?, RTCRtpReceiver)
+    case connection(RTCPeerConnectionState)
     case firstFrame(Int), timeout(Int), failure(String), audio(AudioRuntimeEvent), qos(QosSnapshot)
     case forwarded(UInt32, ForwardLeg?), forwardLost(ForwardLeg)
     case pointersExpired(Int)
@@ -68,11 +69,14 @@ private final class PermissionGate: @unchecked Sendable {
     private var forwardGeneration: UInt32?, forwardSequence: UInt32 = 0, forwardingAllowed = true
     private var directTracks: [Int: RTCVideoTrack] = [:], unclaimedForwardLegs: [ForwardLeg] = []
     private let negotiations = AsyncMutex()
+    private var relayNegotiation = RelayNegotiationPolicy()
+    var videoCodecs: [SessionJSON.Codec] { runtime.decoders.map(\.codec) }
     private var pointerExpiry: Task<Void, Never>?, pointerRevision = 0
     private let ended = EventStream<Bool>(initial: false)
 
-    init(runtime: WebRtcRuntime, key: FarwingCrypto.DeviceKey, connector: @escaping SessionConnector, options: SessionJSON.ConnectOptions, purpose: API.Purpose, visit: String, preferences: RemotePreferences) {
+    init(runtime: WebRtcRuntime, key: FarwingCrypto.DeviceKey, connector: @escaping SessionConnector, options: SessionJSON.ConnectOptions, purpose: API.Purpose, visit: String, preferences: RemotePreferences, initialRelay: Bool = false) {
         self.runtime = runtime; self.key = key; self.connector = connector; self.options = options; self.purpose = purpose; self.visit = visit; self.preferences = preferences
+        desiredRelay = initialRelay
         let transport = FppPeerTransport(clientVersion: "0.1.0"), gate = PermissionGate(), bulk = BulkTransfer(peer: transport)
         self.permissions = gate; self.transport = transport; self.bulk = bulk
         input = RemoteInputEngine(sink: PeerRemoteInputSink(peer: transport))
@@ -126,7 +130,7 @@ private final class PermissionGate: @unchecked Sendable {
             switch status {
             case .ready(let revision):
                 let restart = linkRevision != nil && linkRevision != revision; linkRevision = revision; linkReady = true
-                if restart, connection != nil { try await negotiate(restart: true) }
+                if relayNegotiation.afterLink(remoteSet: remoteSet, revisionChanged: restart), connection != nil { try await negotiate(restart: true) }
             case .connecting, .reconnecting: linkReady = false
             case .closed: throw OperationError.closed
             }; await updateGate(); refreshState()
@@ -138,7 +142,18 @@ private final class PermissionGate: @unchecked Sendable {
         case .ice(let ice):
             if ice == .connected || ice == .completed { connected = true; disconnected = false }
             else if ice == .disconnected { connected = false; disconnected = true; resetMedia() }
-            else if ice == .failed { connected = false; disconnected = true; try await recover(.ice) }
+            else if ice == .failed { let recoverNow = !disconnected; connected = false; disconnected = true; if recoverNow { try await recover(.ice) } }
+            else if ice == .closed { throw OperationError.closed }
+            await updateGate(); refreshState()
+        case .connection(let state):
+            switch state {
+            case .connected: connected = true; disconnected = false
+            case .disconnected: connected = false; disconnected = true; resetMedia()
+            case .failed: let recoverNow = !disconnected; connected = false; disconnected = true; if recoverNow { try await recover(.ice) }
+            case .closed: throw OperationError.closed
+            case .new, .connecting: connected = false
+            @unknown default: break
+            }
             await updateGate(); refreshState()
         case .candidate(let candidate): try await sendCandidate(candidate)
         case .channel(let channel):
@@ -176,6 +191,7 @@ private final class PermissionGate: @unchecked Sendable {
             for candidate in remoteCandidates { try await add(candidate) }; remoteCandidates.removeAll()
             for transceiver in connection.transceivers { receivedTrack(mid: transceiver.mid, receiver: transceiver.receiver) }
             refreshState()
+            if relayNegotiation.afterAnswer(linkReady: linkReady) { try await negotiate(restart: true) }
         case RealtimeType.RTC_CANDIDATE:
             let message = try envelope.body(RealtimeJSON.RtcCandidate.self)
             guard message.attemptId == attemptId, envelope.generation == generation else { return }
@@ -187,7 +203,7 @@ private final class PermissionGate: @unchecked Sendable {
         case RealtimeType.SESSION_RELAYS:
             let relays = try envelope.body(RealtimeJSON.SessionRelays.self); iceServers = relays.iceServers; try updateRelay(relays.relay)
             if let allowed = relays.forward { forwardingAllowed = allowed; if !allowed { await cancelForward() } }
-            if connection != nil { try await negotiate(restart: true) }
+            if connection != nil, relayNegotiation.changed(remoteSet: remoteSet, linkReady: linkReady) { try await negotiate(restart: true) }
         case RealtimeType.SESSION_END, RealtimeType.SESSION_ENDED: await stop(reason: "远端已结束连接")
         default: break
         }
@@ -239,6 +255,7 @@ private final class PermissionGate: @unchecked Sendable {
         guard !stopping else { throw CancellationError() }
         guard let connection, let sessionId, let admission else { return }
         guard linkReady else { refreshState(); return }
+        relayNegotiation.began()
         let relayOnly = forceRelay || desiredRelay
         generation += 1; remoteSet = false; remoteCandidates.removeAll(); if restart { resetMedia() }
         guard connection.setConfiguration(configuration(relayOnly: relayOnly)) else { throw AppFailure("无法更新 ICE 配置") }
@@ -370,7 +387,8 @@ private final class PermissionGate: @unchecked Sendable {
     }
     func setRelayOnly(_ enabled: Bool) async throws {
         guard peer.canForceRelay || !enabled else { throw AppFailure("当前会话无法切换中转") }
-        desiredRelay = enabled; peer.relayOnly = forceRelay || desiredRelay; try await negotiate(restart: true)
+        desiredRelay = enabled; peer.relayOnly = forceRelay || desiredRelay
+        if relayNegotiation.changed(remoteSet: remoteSet, linkReady: linkReady) { try await negotiate(restart: true) }
     }
     func reconnect() async throws { recovery = SessionRecovery(); try await negotiate(restart: true) }
     private func resetMedia() { mediaEpoch += 1; sawMedia = forwardLeg != nil; for probe in probes.values { probe.arm(mediaEpoch) } }

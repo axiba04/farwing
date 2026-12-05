@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {wrappedMultiBindings,unsupportedIosApis} from './swift-source-audit.mjs';
+import {wrappedMultiBindings,unsupportedIosApis,inheritedViewProperties,untypedRtcVoid,webRtcObjectIdentity} from './swift-source-audit.mjs';
 const ios = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const core = path.join(ios, 'Packages/FarwingCore/Sources');
 function walk(dir) { return fs.readdirSync(dir, {withFileTypes: true}).filter(e=>!['.build','build','.swiftpm','node_modules'].includes(e.name)).flatMap(e => e.isDirectory() ? walk(path.join(dir,e.name)) : [path.join(dir,e.name)]); }
@@ -32,6 +32,9 @@ for(const f of allSwift) {
     const code=fs.readFileSync(f,'utf8');
     for(const finding of wrappedMultiBindings(code)) { console.log(`${path.relative(ios,f)}:${code.slice(0,finding.index).split('\n').length}: @${finding.wrapper} requires a single variable declaration`);errors++; }
     for(const finding of unsupportedIosApis(code)) { console.log(`${path.relative(ios,f)}:${code.slice(0,finding.index).split('\n').length}: API requires newer than iOS 16.0: ${finding.api}`);errors++; }
+    for(const [check,message] of [[inheritedViewProperties,'UIView subclass shadows an inherited property'],[untypedRtcVoid,'rtcAwait Void result needs an explicit type'],[webRtcObjectIdentity,'WebRTC wrappers must use receiverId/trackId, not object identity']]) {
+        for(const finding of check(code)) { console.log(`${path.relative(ios,f)}:${code.slice(0,finding.index).split('\n').length}: ${message}`);errors++; }
+    }
 }
 for(const f of ['project.yml','FarwingApp/Resources/Info.plist','FarwingApp/Resources/Farwing.entitlements','FarwingApp/Resources/FarwingMulticast.entitlements','FarwingApp/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json']) {
     if(!fs.existsSync(path.join(ios,f))) { console.log(`Missing ${f}`);errors++; }
