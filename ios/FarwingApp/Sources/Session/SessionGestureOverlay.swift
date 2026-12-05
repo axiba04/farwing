@@ -25,7 +25,7 @@ import FarwingSessionCore
     private var threeOrigin = CGPoint.zero
     private var threeDelta = CGSize.zero
     private var first = CGPoint.zero
-    private var center = CGPoint.zero
+    private var pinchCenter = CGPoint.zero
     private var span: CGFloat = 1
     private var peak = 0
     private var longPress: Task<Void, Never>?
@@ -73,13 +73,13 @@ import FarwingSessionCore
             identifiers[key] = nextId; nextId += 1; points[key] = point; peak = max(peak, points.count)
             if points.count >= 3 { if !threeFingers { threeOrigin = threeCenter() }; cancelSent(); threeFingers = true; localGesture = true; longPress?.cancel(); continue }
             sent.insert(key); touch(key, phase: .down, point: point, pressure: Float(contact.force / max(contact.maximumPossibleForce, 1)))
-            if points.count == 2 { longPress?.cancel(); let pair = twoPoints(); center = pair.center; span = pair.span; dual = .pending }
+            if points.count == 2 { longPress?.cancel(); let pair = twoPoints(); pinchCenter = pair.center; span = pair.span; dual = .pending }
             else if mode == .directTouch && !(model.preferences.tabletTouch && model.session.peer.features.contains(FppFeature.TOUCH)) { scheduleLongPress(key) }
         }
     }
     private func twoPoints() -> (center: CGPoint, span: CGFloat) {
         let pair = points.keys.sorted { (identifiers[$0] ?? 0) < (identifiers[$1] ?? 0) }.prefix(2).compactMap { points[$0] }
-        guard pair.count == 2 else { return (center, span) }
+        guard pair.count == 2 else { return (pinchCenter, span) }
         return (CGPoint(x: (pair[0].x + pair[1].x)/2, y: (pair[0].y + pair[1].y)/2), max(1, hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y)))
     }
     private func threeCenter() -> CGPoint {
@@ -103,12 +103,12 @@ import FarwingSessionCore
         if points.count == 2 {
             let pair = twoPoints()
             if dual == .pending {
-                dual = dualTouchIntent(spanChange: pair.span - span, movement: hypot(pair.center.x - center.x, pair.center.y - center.y), zoomed: zoomCapsuleVisible(model.transform.zoom), enabled: model.preferences.pinchToZoom)
+                dual = dualTouchIntent(spanChange: pair.span - span, movement: hypot(pair.center.x - pinchCenter.x, pair.center.y - pinchCenter.y), zoomed: zoomCapsuleVisible(model.transform.zoom), enabled: model.preferences.pinchToZoom)
                 if dual == .pinch || dual == .pan { cancelSent(); localGesture = true }
             }
             switch dual {
-            case .pinch: model.pinch(pair.span/span, from: center, to: pair.center); center = pair.center; span = pair.span; return
-            case .pan: model.pan(pair.center.x - center.x, pair.center.y - center.y); center = pair.center; return
+            case .pinch: model.pinch(pair.span/span, from: pinchCenter, to: pair.center); pinchCenter = pair.center; span = pair.span; return
+            case .pan: model.pan(pair.center.x - pinchCenter.x, pair.center.y - pinchCenter.y); pinchCenter = pair.center; return
             case .pending: return
             case .remote: break
             }

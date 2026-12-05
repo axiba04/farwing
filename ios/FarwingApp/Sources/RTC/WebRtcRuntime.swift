@@ -98,7 +98,7 @@ extension RTCPeerConnection {
             if let error { done(.failure(error)) } else if let sdp { done(.success(sdp)) } else { done(.failure(OperationError.unavailable)) }
         } }
     }
-    func applyLocal(_ sdp: RTCSessionDescription) async throws { try await rtcAwait { done in setLocalDescription(sdp) { error in if let error { done(.failure(error)) } else { done(.success(())) } } } }
-    func applyRemote(_ sdp: RTCSessionDescription) async throws { try await rtcAwait { done in setRemoteDescription(sdp) { error in if let error { done(.failure(error)) } else { done(.success(())) } } } }
-    func addCandidate(_ candidate: RTCIceCandidate) async throws { try await rtcAwait { done in add(candidate) { error in if let error { done(.failure(error)) } else { done(.success(())) } } } }
+    func applyLocal(_ sdp: RTCSessionDescription) async throws { let _: Void = try await rtcAwait { done in setLocalDescription(sdp) { error in if let error { done(.failure(error)) } else { done(.success(())) } } } }
+    func applyRemote(_ sdp: RTCSessionDescription) async throws { let _: Void = try await rtcAwait { done in setRemoteDescription(sdp) { error in if let error { done(.failure(error)) } else { done(.success(())) } } } }
+    func addCandidate(_ candidate: RTCIceCandidate) async throws { let _: Void = try await rtcAwait { done in add(candidate) { error in if let error { done(.failure(error)) } else { done(.success(())) } } } }
 }
