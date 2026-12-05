@@ -1,0 +1,4048 @@
+{
+  "models": [
+    {
+      "name": "AnnotationMessage",
+      "fields": [
+        {
+          "name": "op",
+          "type": "AnnotationOp?",
+          "default": "null",
+          "wire": "oneof"
+        }
+      ],
+      "file": "AnnotationMessages.kt"
+    },
+    {
+      "name": "Stroke",
+      "fields": [
+        {
+          "name": "id",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "screen",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "points",
+          "type": "List<AnnotationPoint>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 3
+        },
+        {
+          "name": "width",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 4
+        },
+        {
+          "name": "color",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "fixed32",
+          "tag": 5
+        }
+      ],
+      "file": "AnnotationMessages.kt"
+    },
+    {
+      "name": "AnnotationPoint",
+      "fields": [
+        {
+          "name": "x",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 1
+        },
+        {
+          "name": "y",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 2
+        }
+      ],
+      "file": "AnnotationMessages.kt"
+    },
+    {
+      "name": "StrokeId",
+      "fields": [
+        {
+          "name": "id",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "screen",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        }
+      ],
+      "file": "AnnotationMessages.kt"
+    },
+    {
+      "name": "Board",
+      "fields": [
+        {
+          "name": "screen",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "color",
+          "type": "UInt?",
+          "default": "null",
+          "wire": "fixed32",
+          "tag": 2
+        }
+      ],
+      "file": "AnnotationMessages.kt"
+    },
+    {
+      "name": "Strokes",
+      "fields": [
+        {
+          "name": "strokes",
+          "type": "List<Stroke>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 1
+        }
+      ],
+      "file": "AnnotationMessages.kt"
+    },
+    {
+      "name": "Reset",
+      "fields": [],
+      "file": "AnnotationMessages.kt"
+    },
+    {
+      "name": "AudioMessage",
+      "fields": [
+        {
+          "name": "body",
+          "type": "AudioBody?",
+          "default": "null",
+          "wire": "oneof"
+        }
+      ],
+      "file": "AudioMessages.kt"
+    },
+    {
+      "name": "AudioState",
+      "fields": [
+        {
+          "name": "revision",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 1
+        },
+        {
+          "name": "kbps",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "effectiveBps",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        }
+      ],
+      "file": "AudioMessages.kt"
+    },
+    {
+      "name": "AudioRequest",
+      "fields": [
+        {
+          "name": "kbps",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        }
+      ],
+      "file": "AudioMessages.kt"
+    },
+    {
+      "name": "Cameras",
+      "fields": [
+        {
+          "name": "cameras",
+          "type": "List<CameraInfo>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 1
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "CameraInfo",
+      "fields": [
+        {
+          "name": "id",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "name",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        },
+        {
+          "name": "unavailable",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 3
+        },
+        {
+          "name": "modes",
+          "type": "List<CameraMode>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 4
+        },
+        {
+          "name": "owner",
+          "type": "CameraParams?",
+          "default": "null",
+          "wire": "message",
+          "tag": 5
+        },
+        {
+          "name": "custom",
+          "type": "CameraParams?",
+          "default": "null",
+          "wire": "message",
+          "tag": 6
+        },
+        {
+          "name": "running",
+          "type": "CameraParams?",
+          "default": "null",
+          "wire": "message",
+          "tag": 7
+        },
+        {
+          "name": "chosenBy",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 8
+        },
+        {
+          "name": "controls",
+          "type": "List<CameraControl>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 9
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "CameraMode",
+      "fields": [
+        {
+          "name": "width",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "height",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "fpsNumerator",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        },
+        {
+          "name": "fpsDenominator",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 4
+        },
+        {
+          "name": "format",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 5
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "CameraParams",
+      "fields": [
+        {
+          "name": "mode",
+          "type": "CameraMode?",
+          "default": "null",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "matrix",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "range",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        },
+        {
+          "name": "bitrateKbps",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 4
+        },
+        {
+          "name": "mirror",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "quarterTurns",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 6
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "CameraControl",
+      "fields": [
+        {
+          "name": "control",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "minimum",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 2
+        },
+        {
+          "name": "maximum",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 3
+        },
+        {
+          "name": "step",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 4
+        },
+        {
+          "name": "default",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 5
+        },
+        {
+          "name": "value",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 6
+        },
+        {
+          "name": "canAuto",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 7
+        },
+        {
+          "name": "auto",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 8
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "ListenControl",
+      "fields": [
+        {
+          "name": "start",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 1
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "CameraRequest",
+      "fields": [
+        {
+          "name": "op",
+          "type": "CameraOp?",
+          "default": "null",
+          "wire": "oneof"
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "SetCameraParams",
+      "fields": [
+        {
+          "name": "camera",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "params",
+          "type": "CameraParams?",
+          "default": "null",
+          "wire": "message",
+          "tag": 2
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "CameraAdjust",
+      "fields": [
+        {
+          "name": "camera",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "control",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "value",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 3
+        },
+        {
+          "name": "auto",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 4
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "ClipboardFormat",
+      "fields": [
+        {
+          "name": "id",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "name",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "ClipboardFileItem",
+      "fields": [
+        {
+          "name": "path",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "attributes",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "mtime",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 3
+        },
+        {
+          "name": "size",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 4
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "Offer",
+      "fields": [
+        {
+          "name": "offer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "formats",
+          "type": "List<ClipboardFormat>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 2
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "Fetch",
+      "fields": [
+        {
+          "name": "offer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "format",
+          "type": "ClipboardFormat?",
+          "default": "null",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "stream",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "Data",
+      "fields": [
+        {
+          "name": "size",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 1
+        },
+        {
+          "name": "inline",
+          "type": "ByteArray",
+          "default": "byteArrayOf()",
+          "wire": "bytes",
+          "tag": 2
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "ListFiles",
+      "fields": [
+        {
+          "name": "offer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "Files",
+      "fields": [
+        {
+          "name": "items",
+          "type": "List<ClipboardFileItem>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 1
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "ReadFile",
+      "fields": [
+        {
+          "name": "offer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "index",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "offset",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 3
+        },
+        {
+          "name": "length",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 4
+        },
+        {
+          "name": "stream",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 5
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "Release",
+      "fields": [
+        {
+          "name": "offer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "Abort",
+      "fields": [
+        {
+          "name": "stream",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "ClipboardMessage",
+      "fields": [
+        {
+          "name": "body",
+          "type": "ClipboardBody?",
+          "default": "null",
+          "wire": "oneof"
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "Pull",
+      "fields": [],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "CursorMessage",
+      "fields": [
+        {
+          "name": "shape",
+          "type": "CursorShape?",
+          "default": "null",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "participants",
+          "type": "List<ParticipantPointer>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "pointers",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 3
+        }
+      ],
+      "file": "CursorMessages.kt"
+    },
+    {
+      "name": "CursorShape",
+      "fields": [
+        {
+          "name": "posX",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "posY",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "width",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 3
+        },
+        {
+          "name": "height",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 4
+        },
+        {
+          "name": "byteValue",
+          "type": "ByteArray",
+          "default": "byteArrayOf()",
+          "wire": "bytes",
+          "tag": 5
+        },
+        {
+          "name": "cursorType",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 6
+        },
+        {
+          "name": "coordinateXScale",
+          "type": "Double",
+          "default": "0.0",
+          "wire": "double",
+          "tag": 7
+        },
+        {
+          "name": "coordinateYScale",
+          "type": "Double",
+          "default": "0.0",
+          "wire": "double",
+          "tag": 8
+        },
+        {
+          "name": "screenId",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 9
+        }
+      ],
+      "file": "CursorMessages.kt"
+    },
+    {
+      "name": "DragMessage",
+      "fields": [
+        {
+          "name": "token",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 1
+        },
+        {
+          "name": "drag",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 2
+        },
+        {
+          "name": "sequence",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 3
+        },
+        {
+          "name": "payload",
+          "type": "DragPayload?",
+          "default": "null",
+          "wire": "oneof"
+        }
+      ],
+      "file": "DragMessages.kt"
+    },
+    {
+      "name": "DragImage",
+      "fields": [
+        {
+          "name": "width",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "height",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "pixels",
+          "type": "ByteArray",
+          "default": "byteArrayOf()",
+          "wire": "bytes",
+          "tag": 3
+        }
+      ],
+      "file": "DragMessages.kt"
+    },
+    {
+      "name": "DragPoint",
+      "fields": [
+        {
+          "name": "screen",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "x",
+          "type": "Double",
+          "default": "0.0",
+          "wire": "double",
+          "tag": 2
+        },
+        {
+          "name": "y",
+          "type": "Double",
+          "default": "0.0",
+          "wire": "double",
+          "tag": 3
+        }
+      ],
+      "file": "DragMessages.kt"
+    },
+    {
+      "name": "Begin",
+      "fields": [
+        {
+          "name": "point",
+          "type": "DragPoint?",
+          "default": "null",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "reverse",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 2
+        },
+        {
+          "name": "preserve",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 3
+        }
+      ],
+      "file": "DragMessages.kt"
+    },
+    {
+      "name": "Feedback",
+      "fields": [
+        {
+          "name": "ready",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 1
+        },
+        {
+          "name": "effect",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        }
+      ],
+      "file": "DragMessages.kt"
+    },
+    {
+      "name": "Finished",
+      "fields": [
+        {
+          "name": "stage",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "reason",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        },
+        {
+          "name": "bytesRead",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 3
+        }
+      ],
+      "file": "DragMessages.kt"
+    },
+    {
+      "name": "FileMessage",
+      "fields": [
+        {
+          "name": "body",
+          "type": "FileBody?",
+          "default": "null",
+          "wire": "oneof"
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "ListDirectory",
+      "fields": [
+        {
+          "name": "path",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "FileEntry",
+      "fields": [
+        {
+          "name": "name",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "kind",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "size",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 3
+        },
+        {
+          "name": "mtimeNs",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 4
+        },
+        {
+          "name": "hidden",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "path",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 6
+        },
+        {
+          "name": "icon",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 7
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Listing",
+      "fields": [
+        {
+          "name": "path",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "entries",
+          "type": "List<FileEntry>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 2
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "MakeDir",
+      "fields": [
+        {
+          "name": "parent",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "name",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Rename",
+      "fields": [
+        {
+          "name": "path",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "name",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Remove",
+      "fields": [
+        {
+          "name": "path",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "recursive",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 2
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Done",
+      "fields": [
+        {
+          "name": "path",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Exists",
+      "fields": [
+        {
+          "name": "dir",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "names",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "wire": "string",
+          "tag": 2
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Existing",
+      "fields": [
+        {
+          "name": "present",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "writing",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "wire": "string",
+          "tag": 2
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "FileItem",
+      "fields": [
+        {
+          "name": "path",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "size",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 2
+        },
+        {
+          "name": "mtimeNs",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 3
+        },
+        {
+          "name": "dir",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 4
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Upload",
+      "fields": [
+        {
+          "name": "transfer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "dir",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        },
+        {
+          "name": "folder",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 3
+        },
+        {
+          "name": "items",
+          "type": "List<FileItem>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 4
+        },
+        {
+          "name": "conflict",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 5
+        },
+        {
+          "name": "key",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 6
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "ItemPlan",
+      "fields": [
+        {
+          "name": "offset",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 1
+        },
+        {
+          "name": "tailSha256",
+          "type": "ByteArray",
+          "default": "byteArrayOf()",
+          "wire": "bytes",
+          "tag": 2
+        },
+        {
+          "name": "skip",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 3
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Plan",
+      "fields": [
+        {
+          "name": "transfer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "items",
+          "type": "List<ItemPlan>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 2
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "UploadStart",
+      "fields": [
+        {
+          "name": "transfer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "offsets",
+          "type": "List<ULong>",
+          "default": "emptyList()",
+          "wire": "packedUInt64",
+          "tag": 2
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Download",
+      "fields": [
+        {
+          "name": "transfer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "paths",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "wire": "string",
+          "tag": 2
+        },
+        {
+          "name": "key",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 3
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Manifest",
+      "fields": [
+        {
+          "name": "transfer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "folder",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        },
+        {
+          "name": "items",
+          "type": "List<FileItem>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 3
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "DownloadStart",
+      "fields": [
+        {
+          "name": "transfer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "items",
+          "type": "List<ItemPlan>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 2
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "Accepted",
+      "fields": [
+        {
+          "name": "offsets",
+          "type": "List<ULong>",
+          "default": "emptyList()",
+          "wire": "packedUInt64",
+          "tag": 1
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "FileCancel",
+      "fields": [
+        {
+          "name": "transfer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "key",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        },
+        {
+          "name": "discard",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 3
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "ItemDone",
+      "fields": [
+        {
+          "name": "transfer",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "entry",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "error",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 3
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "PeerProfile",
+      "fields": [
+        {
+          "name": "color",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        }
+      ],
+      "file": "HelloMessages.kt"
+    },
+    {
+      "name": "Hello",
+      "fields": [
+        {
+          "name": "protocolVersion",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "minProtocolVersion",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "clientVersion",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 4
+        },
+        {
+          "name": "features",
+          "type": "Map<String, UInt>",
+          "default": "emptyMap()",
+          "wire": "map",
+          "tag": 5
+        },
+        {
+          "name": "profile",
+          "type": "PeerProfile?",
+          "default": "null",
+          "wire": "message",
+          "tag": 8
+        }
+      ],
+      "file": "HelloMessages.kt"
+    },
+    {
+      "name": "PeerError",
+      "fields": [
+        {
+          "name": "code",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        },
+        {
+          "name": "reason",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        }
+      ],
+      "file": "HelloMessages.kt"
+    },
+    {
+      "name": "HostEvent",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "actor",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 3
+        }
+      ],
+      "file": "HostEventMessages.kt"
+    },
+    {
+      "name": "Permissions",
+      "fields": [
+        {
+          "name": "grants",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "wire": "string",
+          "tag": 1
+        }
+      ],
+      "file": "HostEventMessages.kt"
+    },
+    {
+      "name": "InputMessage",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "InputKind?",
+          "default": "null",
+          "wire": "oneof"
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "Text",
+      "fields": [
+        {
+          "name": "value",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 1
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "TextControl",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "count",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "Key",
+      "fields": [
+        {
+          "name": "usage",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "down",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 2
+        },
+        {
+          "name": "repeat",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 3
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "LockState",
+      "fields": [
+        {
+          "name": "caps",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 1
+        },
+        {
+          "name": "num",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 2
+        },
+        {
+          "name": "scroll",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 3
+        },
+        {
+          "name": "seq",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 4
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "MouseAbsolute",
+      "fields": [
+        {
+          "name": "screenId",
+          "type": "Int?",
+          "default": "null",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "x",
+          "type": "Double",
+          "default": "0.0",
+          "wire": "double",
+          "tag": 2
+        },
+        {
+          "name": "y",
+          "type": "Double",
+          "default": "0.0",
+          "wire": "double",
+          "tag": 3
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "MouseRelative",
+      "fields": [
+        {
+          "name": "dx",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 1
+        },
+        {
+          "name": "dy",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 2
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "MouseButton",
+      "fields": [
+        {
+          "name": "button",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "down",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 2
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "MouseWheel",
+      "fields": [
+        {
+          "name": "dx",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 1
+        },
+        {
+          "name": "dy",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 2
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "Heartbeat",
+      "fields": [],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "PolicyRequest",
+      "fields": [
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 1
+        }
+      ],
+      "file": "MicrophoneMessages.kt"
+    },
+    {
+      "name": "Pointer",
+      "fields": [
+        {
+          "name": "seq",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "screenId",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "x",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 3
+        },
+        {
+          "name": "y",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 4
+        },
+        {
+          "name": "visible",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "click",
+          "type": "Click?",
+          "default": "null",
+          "wire": "message",
+          "tag": 6
+        }
+      ],
+      "file": "ParticipantsMessages.kt"
+    },
+    {
+      "name": "Click",
+      "fields": [
+        {
+          "name": "button",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "phase",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        }
+      ],
+      "file": "ParticipantsMessages.kt"
+    },
+    {
+      "name": "Participant",
+      "fields": [
+        {
+          "name": "id",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 1
+        },
+        {
+          "name": "nickname",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        },
+        {
+          "name": "deviceName",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 3
+        },
+        {
+          "name": "relation",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 4
+        },
+        {
+          "name": "color",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "fixed32",
+          "tag": 5
+        },
+        {
+          "name": "control",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 6
+        },
+        {
+          "name": "you",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 7
+        },
+        {
+          "name": "joinedMs",
+          "type": "Long",
+          "default": "0L",
+          "wire": "int64",
+          "tag": 8
+        },
+        {
+          "name": "listening",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 9
+        }
+      ],
+      "file": "ParticipantsMessages.kt"
+    },
+    {
+      "name": "Participants",
+      "fields": [
+        {
+          "name": "participants",
+          "type": "List<Participant>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "controlling",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 2
+        }
+      ],
+      "file": "ParticipantsMessages.kt"
+    },
+    {
+      "name": "ParticipantPointer",
+      "fields": [
+        {
+          "name": "id",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 1
+        },
+        {
+          "name": "screenId",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "x",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 3
+        },
+        {
+          "name": "y",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 4
+        },
+        {
+          "name": "visible",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "idleMs",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 6
+        },
+        {
+          "name": "click",
+          "type": "Click?",
+          "default": "null",
+          "wire": "message",
+          "tag": 7
+        },
+        {
+          "name": "clickSeq",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 8
+        }
+      ],
+      "file": "ParticipantsMessages.kt"
+    },
+    {
+      "name": "SessionMessage",
+      "fields": [
+        {
+          "name": "body",
+          "type": "SessionBody?",
+          "default": "null",
+          "wire": "oneof"
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "VideoFeedback",
+      "fields": [
+        {
+          "name": "ssrc",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "fixed32",
+          "tag": 1
+        },
+        {
+          "name": "epoch",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "decoded",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        },
+        {
+          "name": "ltr",
+          "type": "List<UInt>",
+          "default": "emptyList()",
+          "wire": "packedUInt32",
+          "tag": 4
+        },
+        {
+          "name": "recover",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "request",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 6
+        },
+        {
+          "name": "rtpTimestamp",
+          "type": "UInt?",
+          "default": "null",
+          "wire": "fixed32",
+          "tag": 7
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "Forward",
+      "fields": [
+        {
+          "name": "generation",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "room",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        },
+        {
+          "name": "mode",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 3
+        },
+        {
+          "name": "tracks",
+          "type": "List<ForwardedTrack>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 4
+        },
+        {
+          "name": "session",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 5
+        },
+        {
+          "name": "key",
+          "type": "ByteArray",
+          "default": "byteArrayOf()",
+          "wire": "bytes",
+          "tag": 6
+        },
+        {
+          "name": "keyId",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 7
+        },
+        {
+          "name": "audio",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 8
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "ForwardedTrack",
+      "fields": [
+        {
+          "name": "index",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "track",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 2
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "ForwardStatus",
+      "fields": [
+        {
+          "name": "generation",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "receiving",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 2
+        },
+        {
+          "name": "error",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 3
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "CaptureControl",
+      "fields": [
+        {
+          "name": "screenId",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "start",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 2
+        },
+        {
+          "name": "track",
+          "type": "Int?",
+          "default": "null",
+          "wire": "int32",
+          "tag": 3
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "MicrophoneState",
+      "fields": [
+        {
+          "name": "state",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "ClipboardPermission",
+      "fields": [
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 1
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "StreamSettings",
+      "fields": [
+        {
+          "name": "quality",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "bitrateKbps",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "fps",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        },
+        {
+          "name": "chroma444",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 4
+        },
+        {
+          "name": "hdr",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "codec",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 6
+        },
+        {
+          "name": "cursor",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 7
+        },
+        {
+          "name": "weakNetwork",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 8
+        },
+        {
+          "name": "cinema",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 9
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "StreamRequest",
+      "fields": [
+        {
+          "name": "quality",
+          "type": "Int?",
+          "default": "null",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "bitrateKbps",
+          "type": "UInt?",
+          "default": "null",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "fps",
+          "type": "UInt?",
+          "default": "null",
+          "wire": "uint32",
+          "tag": 3
+        },
+        {
+          "name": "chroma444",
+          "type": "Boolean?",
+          "default": "null",
+          "wire": "bool",
+          "tag": 4
+        },
+        {
+          "name": "hdr",
+          "type": "Boolean?",
+          "default": "null",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "codec",
+          "type": "Int?",
+          "default": "null",
+          "wire": "int32",
+          "tag": 6
+        },
+        {
+          "name": "cursor",
+          "type": "Boolean?",
+          "default": "null",
+          "wire": "bool",
+          "tag": 7
+        },
+        {
+          "name": "weakNetwork",
+          "type": "Int?",
+          "default": "null",
+          "wire": "int32",
+          "tag": 8
+        },
+        {
+          "name": "cinema",
+          "type": "Boolean?",
+          "default": "null",
+          "wire": "bool",
+          "tag": 9
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "StreamState",
+      "fields": [
+        {
+          "name": "revision",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 1
+        },
+        {
+          "name": "settings",
+          "type": "StreamSettings?",
+          "default": "null",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "limits",
+          "type": "StreamLimits?",
+          "default": "null",
+          "wire": "message",
+          "tag": 3
+        },
+        {
+          "name": "tracks",
+          "type": "List<TrackState>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 4
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "StreamLimits",
+      "fields": [
+        {
+          "name": "codecs",
+          "type": "List<Int>",
+          "default": "emptyList()",
+          "wire": "packedInt32",
+          "tag": 1
+        },
+        {
+          "name": "chroma444",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 2
+        },
+        {
+          "name": "hdr",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 3
+        },
+        {
+          "name": "maxQuality",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 4
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "TrackState",
+      "fields": [
+        {
+          "name": "track",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "screen",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "codec",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 3
+        },
+        {
+          "name": "chroma444",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 4
+        },
+        {
+          "name": "hdr",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "bit10",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 6
+        },
+        {
+          "name": "quality",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 7
+        },
+        {
+          "name": "fps",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 10
+        },
+        {
+          "name": "hardware",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 11
+        },
+        {
+          "name": "encoder",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 12
+        },
+        {
+          "name": "capture",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 13
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "ReceiverStats",
+      "fields": [
+        {
+          "name": "receiveFps",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 1
+        },
+        {
+          "name": "decodeFps",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 2
+        },
+        {
+          "name": "renderFps",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 3
+        },
+        {
+          "name": "decodeDelayMs",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 4
+        },
+        {
+          "name": "droppedFrames",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 5
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "Displays",
+      "fields": [
+        {
+          "name": "revision",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 1
+        },
+        {
+          "name": "displays",
+          "type": "List<Display>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "active",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 3
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "Display",
+      "fields": [
+        {
+          "name": "id",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "kind",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "name",
+          "type": "String",
+          "default": "\"\"",
+          "wire": "string",
+          "tag": 3
+        },
+        {
+          "name": "primary",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 4
+        },
+        {
+          "name": "width",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 5
+        },
+        {
+          "name": "height",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 6
+        },
+        {
+          "name": "refreshHz",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 7
+        },
+        {
+          "name": "hdr",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 8
+        },
+        {
+          "name": "modes",
+          "type": "List<Size>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 9
+        },
+        {
+          "name": "preferred",
+          "type": "Size?",
+          "default": "null",
+          "wire": "message",
+          "tag": 10
+        },
+        {
+          "name": "initial",
+          "type": "Size?",
+          "default": "null",
+          "wire": "message",
+          "tag": 11
+        },
+        {
+          "name": "scale",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 12
+        },
+        {
+          "name": "recommendedScale",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 13
+        },
+        {
+          "name": "scales",
+          "type": "List<UInt>",
+          "default": "emptyList()",
+          "wire": "packedUInt32",
+          "tag": 14
+        },
+        {
+          "name": "track",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 15
+        },
+        {
+          "name": "mirror",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 16
+        },
+        {
+          "name": "quarterTurns",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 17
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "Size",
+      "fields": [
+        {
+          "name": "width",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "height",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "DisplayRequest",
+      "fields": [
+        {
+          "name": "op",
+          "type": "DisplayOp?",
+          "default": "null",
+          "wire": "oneof"
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "SetMode",
+      "fields": [
+        {
+          "name": "id",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "width",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "height",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "SetScale",
+      "fields": [
+        {
+          "name": "id",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "scale",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "AddVirtual",
+      "fields": [
+        {
+          "name": "width",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "height",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "scale",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "RemoveDisplay",
+      "fields": [
+        {
+          "name": "id",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "ExitExclusive",
+      "fields": [],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "Touch",
+      "fields": [
+        {
+          "name": "screenId",
+          "type": "Int?",
+          "default": "null",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "contacts",
+          "type": "List<Contact>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "timeUs",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        }
+      ],
+      "file": "TouchPenMessages.kt"
+    },
+    {
+      "name": "Contact",
+      "fields": [
+        {
+          "name": "id",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "phase",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "x",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 3
+        },
+        {
+          "name": "y",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 4
+        },
+        {
+          "name": "pressure",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 5
+        },
+        {
+          "name": "width",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 6
+        },
+        {
+          "name": "height",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 7
+        },
+        {
+          "name": "orientation",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 8
+        }
+      ],
+      "file": "TouchPenMessages.kt"
+    },
+    {
+      "name": "Pen",
+      "fields": [
+        {
+          "name": "screenId",
+          "type": "Int?",
+          "default": "null",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "samples",
+          "type": "List<PenSample>",
+          "default": "emptyList()",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "timeUs",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 3
+        }
+      ],
+      "file": "TouchPenMessages.kt"
+    },
+    {
+      "name": "PenSample",
+      "fields": [
+        {
+          "name": "phase",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "x",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 2
+        },
+        {
+          "name": "y",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 3
+        },
+        {
+          "name": "pressure",
+          "type": "Float",
+          "default": "0f",
+          "wire": "float",
+          "tag": 4
+        },
+        {
+          "name": "tiltX",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 5
+        },
+        {
+          "name": "tiltY",
+          "type": "Int",
+          "default": "0",
+          "wire": "sint32",
+          "tag": 6
+        },
+        {
+          "name": "twist",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 7
+        },
+        {
+          "name": "buttons",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 8
+        },
+        {
+          "name": "ageUs",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 9
+        }
+      ],
+      "file": "TouchPenMessages.kt"
+    },
+    {
+      "name": "TransferChunk",
+      "fields": [
+        {
+          "name": "stream",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 1
+        },
+        {
+          "name": "kind",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "offset",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 3
+        },
+        {
+          "name": "data",
+          "type": "ByteArray",
+          "default": "byteArrayOf()",
+          "wire": "bytes",
+          "tag": 4
+        },
+        {
+          "name": "last",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "entry",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 6
+        }
+      ],
+      "file": "TransferMessages.kt"
+    },
+    {
+      "name": "FlowControl",
+      "fields": [
+        {
+          "name": "channel",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 1
+        },
+        {
+          "name": "stream",
+          "type": "UInt",
+          "default": "0u",
+          "wire": "uint32",
+          "tag": 2
+        },
+        {
+          "name": "credit",
+          "type": "ULong",
+          "default": "0uL",
+          "wire": "uint64",
+          "tag": 3
+        },
+        {
+          "name": "kind",
+          "type": "Int",
+          "default": "0",
+          "wire": "int32",
+          "tag": 4
+        }
+      ],
+      "file": "TransferMessages.kt"
+    },
+    {
+      "name": "TurnRequest",
+      "fields": [
+        {
+          "name": "take",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 1
+        },
+        {
+          "name": "automatic",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 2
+        },
+        {
+          "name": "ask",
+          "type": "Boolean",
+          "default": "false",
+          "wire": "bool",
+          "tag": 3
+        }
+      ],
+      "file": "TurnMessages.kt"
+    }
+  ],
+  "unions": [
+    {
+      "name": "AnnotationOp",
+      "variants": [
+        {
+          "name": "Show",
+          "type": "Boolean",
+          "wire": "bool",
+          "tag": 1
+        },
+        {
+          "name": "Draw",
+          "type": "Stroke",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "Put",
+          "type": "Stroke",
+          "wire": "message",
+          "tag": 3
+        },
+        {
+          "name": "Erase",
+          "type": "StrokeId",
+          "wire": "message",
+          "tag": 4
+        },
+        {
+          "name": "Clear",
+          "type": "Boolean",
+          "wire": "bool",
+          "tag": 5
+        },
+        {
+          "name": "Board",
+          "type": "Board",
+          "wire": "message",
+          "tag": 6
+        },
+        {
+          "name": "Restore",
+          "type": "Strokes",
+          "wire": "message",
+          "tag": 7
+        },
+        {
+          "name": "Reset",
+          "type": "Reset",
+          "wire": "message",
+          "tag": 8
+        }
+      ],
+      "file": "AnnotationMessages.kt"
+    },
+    {
+      "name": "AudioBody",
+      "variants": [
+        {
+          "name": "State",
+          "type": "AudioState",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "Request",
+          "type": "AudioRequest",
+          "wire": "message",
+          "tag": 2
+        }
+      ],
+      "file": "AudioMessages.kt"
+    },
+    {
+      "name": "CameraOp",
+      "variants": [
+        {
+          "name": "Params",
+          "type": "SetCameraParams",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "Reset",
+          "type": "Int",
+          "wire": "int32",
+          "tag": 2
+        },
+        {
+          "name": "Adjust",
+          "type": "CameraAdjust",
+          "wire": "message",
+          "tag": 3
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "ClipboardBody",
+      "variants": [
+        {
+          "name": "Offer",
+          "type": "Offer",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "Fetch",
+          "type": "Fetch",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "Data",
+          "type": "Data",
+          "wire": "message",
+          "tag": 3
+        },
+        {
+          "name": "ListFiles",
+          "type": "ListFiles",
+          "wire": "message",
+          "tag": 4
+        },
+        {
+          "name": "Files",
+          "type": "Files",
+          "wire": "message",
+          "tag": 5
+        },
+        {
+          "name": "ReadFile",
+          "type": "ReadFile",
+          "wire": "message",
+          "tag": 6
+        },
+        {
+          "name": "Release",
+          "type": "Release",
+          "wire": "message",
+          "tag": 7
+        },
+        {
+          "name": "Abort",
+          "type": "Abort",
+          "wire": "message",
+          "tag": 8
+        },
+        {
+          "name": "Pull",
+          "type": "Pull",
+          "wire": "message",
+          "tag": 9
+        }
+      ],
+      "file": "ClipboardMessages.kt"
+    },
+    {
+      "name": "DragPayload",
+      "variants": [
+        {
+          "name": "Hello",
+          "type": "UInt",
+          "wire": "uint32",
+          "tag": 4
+        },
+        {
+          "name": "HelloAck",
+          "type": "UInt",
+          "wire": "uint32",
+          "tag": 5
+        },
+        {
+          "name": "Begin",
+          "type": "Begin",
+          "wire": "message",
+          "tag": 6
+        },
+        {
+          "name": "Position",
+          "type": "DragPoint",
+          "wire": "message",
+          "tag": 7
+        },
+        {
+          "name": "Commit",
+          "type": "DragPoint",
+          "wire": "message",
+          "tag": 8
+        },
+        {
+          "name": "Cancel",
+          "type": "Boolean",
+          "wire": "bool",
+          "tag": 9
+        },
+        {
+          "name": "Feedback",
+          "type": "Feedback",
+          "wire": "message",
+          "tag": 11
+        },
+        {
+          "name": "Finished",
+          "type": "Finished",
+          "wire": "message",
+          "tag": 12
+        },
+        {
+          "name": "Probe",
+          "type": "DragPoint",
+          "wire": "message",
+          "tag": 13
+        },
+        {
+          "name": "Progress",
+          "type": "ULong",
+          "wire": "uint64",
+          "tag": 14
+        },
+        {
+          "name": "SourceReleased",
+          "type": "Boolean",
+          "wire": "bool",
+          "tag": 15
+        },
+        {
+          "name": "Available",
+          "type": "Boolean",
+          "wire": "bool",
+          "tag": 16
+        },
+        {
+          "name": "Image",
+          "type": "DragImage",
+          "wire": "message",
+          "tag": 20
+        },
+        {
+          "name": "Resume",
+          "type": "DragPoint",
+          "wire": "message",
+          "tag": 21
+        },
+        {
+          "name": "Resumed",
+          "type": "Boolean",
+          "wire": "bool",
+          "tag": 22
+        },
+        {
+          "name": "HandoffDone",
+          "type": "Boolean",
+          "wire": "bool",
+          "tag": 23
+        },
+        {
+          "name": "Files",
+          "type": "ByteArray",
+          "wire": "bytes",
+          "tag": 24
+        }
+      ],
+      "file": "DragMessages.kt"
+    },
+    {
+      "name": "FileBody",
+      "variants": [
+        {
+          "name": "List",
+          "type": "ListDirectory",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "MakeDir",
+          "type": "MakeDir",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "Rename",
+          "type": "Rename",
+          "wire": "message",
+          "tag": 3
+        },
+        {
+          "name": "Remove",
+          "type": "Remove",
+          "wire": "message",
+          "tag": 4
+        },
+        {
+          "name": "Exists",
+          "type": "Exists",
+          "wire": "message",
+          "tag": 5
+        },
+        {
+          "name": "Upload",
+          "type": "Upload",
+          "wire": "message",
+          "tag": 6
+        },
+        {
+          "name": "UploadStart",
+          "type": "UploadStart",
+          "wire": "message",
+          "tag": 7
+        },
+        {
+          "name": "Download",
+          "type": "Download",
+          "wire": "message",
+          "tag": 8
+        },
+        {
+          "name": "DownloadStart",
+          "type": "DownloadStart",
+          "wire": "message",
+          "tag": 9
+        },
+        {
+          "name": "Cancel",
+          "type": "FileCancel",
+          "wire": "message",
+          "tag": 10
+        },
+        {
+          "name": "Listing",
+          "type": "Listing",
+          "wire": "message",
+          "tag": 20
+        },
+        {
+          "name": "Done",
+          "type": "Done",
+          "wire": "message",
+          "tag": 21
+        },
+        {
+          "name": "Existing",
+          "type": "Existing",
+          "wire": "message",
+          "tag": 22
+        },
+        {
+          "name": "Plan",
+          "type": "Plan",
+          "wire": "message",
+          "tag": 23
+        },
+        {
+          "name": "Manifest",
+          "type": "Manifest",
+          "wire": "message",
+          "tag": 24
+        },
+        {
+          "name": "Accepted",
+          "type": "Accepted",
+          "wire": "message",
+          "tag": 25
+        },
+        {
+          "name": "ItemDone",
+          "type": "ItemDone",
+          "wire": "message",
+          "tag": 30
+        }
+      ],
+      "file": "FileMessages.kt"
+    },
+    {
+      "name": "InputKind",
+      "variants": [
+        {
+          "name": "Key",
+          "type": "Key",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "LockState",
+          "type": "LockState",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "MouseAbsolute",
+          "type": "MouseAbsolute",
+          "wire": "message",
+          "tag": 3
+        },
+        {
+          "name": "MouseRelative",
+          "type": "MouseRelative",
+          "wire": "message",
+          "tag": 4
+        },
+        {
+          "name": "MouseButton",
+          "type": "MouseButton",
+          "wire": "message",
+          "tag": 5
+        },
+        {
+          "name": "MouseWheel",
+          "type": "MouseWheel",
+          "wire": "message",
+          "tag": 6
+        },
+        {
+          "name": "SystemCommand",
+          "type": "Int",
+          "wire": "int32",
+          "tag": 7
+        },
+        {
+          "name": "Heartbeat",
+          "type": "Heartbeat",
+          "wire": "message",
+          "tag": 8
+        },
+        {
+          "name": "Text",
+          "type": "Text",
+          "wire": "message",
+          "tag": 9
+        },
+        {
+          "name": "TextControl",
+          "type": "TextControl",
+          "wire": "message",
+          "tag": 10
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "SessionBody",
+      "variants": [
+        {
+          "name": "Displays",
+          "type": "Displays",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "Stream",
+          "type": "StreamState",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "Microphone",
+          "type": "MicrophoneState",
+          "wire": "message",
+          "tag": 3
+        },
+        {
+          "name": "ClipboardFiles",
+          "type": "ClipboardPermission",
+          "wire": "message",
+          "tag": 4
+        },
+        {
+          "name": "Capture",
+          "type": "CaptureControl",
+          "wire": "message",
+          "tag": 5
+        },
+        {
+          "name": "StreamRequest",
+          "type": "StreamRequest",
+          "wire": "message",
+          "tag": 10
+        },
+        {
+          "name": "Display",
+          "type": "DisplayRequest",
+          "wire": "message",
+          "tag": 11
+        },
+        {
+          "name": "MicrophonePolicy",
+          "type": "PolicyRequest",
+          "wire": "message",
+          "tag": 16
+        },
+        {
+          "name": "ControlTurn",
+          "type": "TurnRequest",
+          "wire": "message",
+          "tag": 17
+        },
+        {
+          "name": "ReceiverStats",
+          "type": "ReceiverStats",
+          "wire": "message",
+          "tag": 7
+        },
+        {
+          "name": "VideoFeedback",
+          "type": "VideoFeedback",
+          "wire": "message",
+          "tag": 8
+        },
+        {
+          "name": "Forward",
+          "type": "Forward",
+          "wire": "message",
+          "tag": 24
+        },
+        {
+          "name": "ForwardStatus",
+          "type": "ForwardStatus",
+          "wire": "message",
+          "tag": 25
+        },
+        {
+          "name": "Cameras",
+          "type": "Cameras",
+          "wire": "message",
+          "tag": 26
+        },
+        {
+          "name": "CameraRequest",
+          "type": "CameraRequest",
+          "wire": "message",
+          "tag": 27
+        },
+        {
+          "name": "Listen",
+          "type": "ListenControl",
+          "wire": "message",
+          "tag": 28
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "DisplayOp",
+      "variants": [
+        {
+          "name": "SetMode",
+          "type": "SetMode",
+          "wire": "message",
+          "tag": 1
+        },
+        {
+          "name": "SetScale",
+          "type": "SetScale",
+          "wire": "message",
+          "tag": 2
+        },
+        {
+          "name": "AddVirtual",
+          "type": "AddVirtual",
+          "wire": "message",
+          "tag": 3
+        },
+        {
+          "name": "Remove",
+          "type": "RemoveDisplay",
+          "wire": "message",
+          "tag": 4
+        },
+        {
+          "name": "EnterExclusive",
+          "type": "AddVirtual",
+          "wire": "message",
+          "tag": 5
+        },
+        {
+          "name": "ExitExclusive",
+          "type": "ExitExclusive",
+          "wire": "message",
+          "tag": 6
+        }
+      ],
+      "file": "SessionMessages.kt"
+    }
+  ],
+  "enums": [
+    {
+      "name": "CameraFormat",
+      "cases": [
+        {
+          "name": "nv12",
+          "value": 0
+        },
+        {
+          "name": "yuy2",
+          "value": 1
+        },
+        {
+          "name": "mjpeg",
+          "value": 2
+        },
+        {
+          "name": "h264",
+          "value": 3
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "CameraControlKind",
+      "cases": [
+        {
+          "name": "brightness",
+          "value": 0
+        },
+        {
+          "name": "contrast",
+          "value": 1
+        },
+        {
+          "name": "hue",
+          "value": 2
+        },
+        {
+          "name": "saturation",
+          "value": 3
+        },
+        {
+          "name": "sharpness",
+          "value": 4
+        },
+        {
+          "name": "gamma",
+          "value": 5
+        },
+        {
+          "name": "whiteBalance",
+          "value": 6
+        },
+        {
+          "name": "backlightCompensation",
+          "value": 7
+        },
+        {
+          "name": "gain",
+          "value": 8
+        },
+        {
+          "name": "powerLineFrequency",
+          "value": 9
+        },
+        {
+          "name": "exposure",
+          "value": 10
+        },
+        {
+          "name": "focus",
+          "value": 11
+        },
+        {
+          "name": "zoom",
+          "value": 12
+        }
+      ],
+      "file": "CameraMessages.kt"
+    },
+    {
+      "name": "PeerRole",
+      "cases": [
+        {
+          "name": "unspecified",
+          "value": 0
+        },
+        {
+          "name": "controller",
+          "value": 1
+        },
+        {
+          "name": "host",
+          "value": 2
+        }
+      ],
+      "file": "HelloMessages.kt"
+    },
+    {
+      "name": "TextControlKind",
+      "cases": [
+        {
+          "name": "unspecified",
+          "value": 0
+        },
+        {
+          "name": "backspace",
+          "value": 1
+        },
+        {
+          "name": "forwardDelete",
+          "value": 2
+        },
+        {
+          "name": "enter",
+          "value": 3
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "SystemCommand",
+      "cases": [
+        {
+          "name": "unspecified",
+          "value": 0
+        },
+        {
+          "name": "sas",
+          "value": 1
+        },
+        {
+          "name": "lock",
+          "value": 2
+        },
+        {
+          "name": "taskManager",
+          "value": 3
+        },
+        {
+          "name": "showDesktop",
+          "value": 4
+        },
+        {
+          "name": "taskView",
+          "value": 5
+        }
+      ],
+      "file": "InputMessages.kt"
+    },
+    {
+      "name": "Codec",
+      "cases": [
+        {
+          "name": "unspecified",
+          "value": 0
+        },
+        {
+          "name": "h264",
+          "value": 1
+        },
+        {
+          "name": "hevc",
+          "value": 2
+        },
+        {
+          "name": "av1",
+          "value": 3
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "Quality",
+      "cases": [
+        {
+          "name": "auto",
+          "value": 0
+        },
+        {
+          "name": "low",
+          "value": 1
+        },
+        {
+          "name": "standard",
+          "value": 2
+        },
+        {
+          "name": "high",
+          "value": 3
+        },
+        {
+          "name": "ultra",
+          "value": 4
+        },
+        {
+          "name": "custom",
+          "value": 5
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "WeakNetwork",
+      "cases": [
+        {
+          "name": "bitrate",
+          "value": 0
+        },
+        {
+          "name": "frameRate",
+          "value": 1
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "DisplayKind",
+      "cases": [
+        {
+          "name": "physical",
+          "value": 0
+        },
+        {
+          "name": "virtual",
+          "value": 1
+        },
+        {
+          "name": "fallback",
+          "value": 2
+        },
+        {
+          "name": "foreign",
+          "value": 3
+        },
+        {
+          "name": "exclusive",
+          "value": 4
+        },
+        {
+          "name": "camera",
+          "value": 5
+        }
+      ],
+      "file": "SessionMessages.kt"
+    },
+    {
+      "name": "TouchPhase",
+      "cases": [
+        {
+          "name": "unspecified",
+          "value": 0
+        },
+        {
+          "name": "down",
+          "value": 1
+        },
+        {
+          "name": "move",
+          "value": 2
+        },
+        {
+          "name": "up",
+          "value": 3
+        },
+        {
+          "name": "cancel",
+          "value": 4
+        }
+      ],
+      "file": "TouchPenMessages.kt"
+    },
+    {
+      "name": "PenPhase",
+      "cases": [
+        {
+          "name": "unspecified",
+          "value": 0
+        },
+        {
+          "name": "hover",
+          "value": 1
+        },
+        {
+          "name": "down",
+          "value": 2
+        },
+        {
+          "name": "move",
+          "value": 3
+        },
+        {
+          "name": "up",
+          "value": 4
+        },
+        {
+          "name": "leave",
+          "value": 5
+        },
+        {
+          "name": "cancel",
+          "value": 6
+        }
+      ],
+      "file": "TouchPenMessages.kt"
+    }
+  ]
+}

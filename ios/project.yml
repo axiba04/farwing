@@ -1,0 +1,71 @@
+name: Farwing
+options:
+  minimumXcodeGenVersion: 2.38.0
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: zh-Hans
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGNING_ALLOWED: NO
+packages:
+  FarwingCore:
+    path: Packages/FarwingCore
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    from: 125.0.0
+targets:
+  Farwing:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: FarwingApp/Sources
+      - path: FarwingApp/Resources/Assets.xcassets
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.farwing.ios
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: FarwingApp/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: FarwingApp/Resources/Farwing.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: NO
+    dependencies:
+      - package: FarwingCore
+        product: FarwingProtocol
+      - package: FarwingCore
+        product: FarwingNetwork
+      - package: FarwingCore
+        product: FarwingSessionCore
+      - package: WebRTC
+        product: WebRTC
+  FarwingAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [FarwingApp/Tests]
+    dependencies:
+      - target: Farwing
+      - package: FarwingCore
+        product: FarwingProtocol
+      - package: FarwingCore
+        product: FarwingNetwork
+      - package: FarwingCore
+        product: FarwingSessionCore
+      - package: WebRTC
+        product: WebRTC
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.farwing.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Farwing:
+    build:
+      targets:
+        Farwing: all
+    test:
+      targets: [FarwingAppTests]

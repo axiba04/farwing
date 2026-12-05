@@ -1,0 +1,15 @@
+import XCTest
+import FarwingProtocol
+@testable import Farwing
+
+final class MediaPolicyTests: XCTestCase {
+    func testH264RequiresConstrainedBaselineAndPacketizationOne() { XCTAssertEqual(DecoderCapabilities.receiveCodec("h264", parameters: ["profile-level-id":"42E01F", "packetization-mode":"1"]), .h264); XCTAssertNil(DecoderCapabilities.receiveCodec("H264", parameters: ["profile-level-id":"640c1f", "packetization-mode":"1"])); XCTAssertNil(DecoderCapabilities.receiveCodec("H264", parameters: ["profile-level-id":"42e01f"])) }
+    func testAv1OnlyMainTierAndProfile() { XCTAssertEqual(DecoderCapabilities.receiveCodec("av1", parameters: [:]), .av1); XCTAssertNil(DecoderCapabilities.receiveCodec("AV1", parameters: ["profile":"1"])); XCTAssertNil(DecoderCapabilities.receiveCodec("AV1", parameters: ["tier":"1"])) }
+    func testHevcIsNeverAdvertised() { XCTAssertNil(DecoderCapabilities.receiveCodec("H265", parameters: [:])); XCTAssertNil(DecoderCapabilities.receiveCodec("HEVC", parameters: [:])) }
+    func testStreamDropsUnsupportedCodecHdrAnd444() { let original = SessionJSON.StreamSettings(chroma444: true, hdr: true, codec: .av1, cursor: true); let value = DecoderCapabilities.stream(original, decoders: [SessionJSON.Decoder(codec: .h264, chroma444: false, bit10: false, width: 1920, height: 1080, hardware: true)]); XCTAssertNil(value.codec); XCTAssertFalse(value.hdr); XCTAssertFalse(value.chroma444); XCTAssertTrue(value.cursor) }
+    func testAudioErrorsAreThrottled() { var feedback = AudioFeedback(); XCTAssertNotNil(feedback.accept(.playoutError, microphoneWanted: false, now: 0)); XCTAssertNil(feedback.accept(.playoutError, microphoneWanted: false, now: 7.9)); XCTAssertNotNil(feedback.accept(.playoutError, microphoneWanted: false, now: 8)) }
+    func testClosedMicrophoneNeverReportsRecordError() { var feedback = AudioFeedback(); XCTAssertNil(feedback.accept(.recordError, microphoneWanted: false, now: 0)); XCTAssertEqual(feedback.accept(.recordError, microphoneWanted: true, now: 1), "麦克风采集异常，已关闭远控麦克风") }
+    func testRouteChangesDoNotConsumeErrorCooldown() { var feedback = AudioFeedback(); XCTAssertNil(feedback.accept(.routeChanged, microphoneWanted: false, now: 0)); XCTAssertNotNil(feedback.accept(.playoutError, microphoneWanted: false, now: 0)) }
+    @MainActor func testForwardTracksRejectUnsupportedModeAndIndices() { XCTAssertThrowsError(try ForwardReceiver.requested(Fpp.Forward(room: "room", mode: "e2ee", tracks: [.init(index: 0, track: "a")], session: "s"))); XCTAssertThrowsError(try ForwardReceiver.requested(Fpp.Forward(room: "room", mode: "compatible", tracks: [.init(index: 5, track: "a")], session: "s"))) }
+    @MainActor func testForwardTracksDeduplicateAndSort() throws { let tracks = try ForwardReceiver.requested(Fpp.Forward(room: "room", mode: "compatible", tracks: [.init(index: 2, track: "two"), .init(index: 0, track: "zero"), .init(index: 2, track: "duplicate")], session: "s")); XCTAssertEqual(tracks.map(\.index), [0, 2]); XCTAssertEqual(tracks.last?.track, "two") }
+}

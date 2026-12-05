@@ -1,0 +1,4281 @@
+{
+  "models": [
+    {
+      "name": "ServerInfo",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "protocol",
+          "wire": "protocol",
+          "type": "ProtocolRange",
+          "required": false
+        },
+        {
+          "name": "server",
+          "wire": "server",
+          "type": "ServerIdentity",
+          "required": false
+        },
+        {
+          "name": "features",
+          "wire": "features",
+          "type": "ServerFeatures",
+          "default": "ServerFeatures()",
+          "required": false
+        },
+        {
+          "name": "timeMs",
+          "wire": "time_ms",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ProtocolRange",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "name",
+          "wire": "name",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "min",
+          "wire": "min",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "max",
+          "wire": "max",
+          "type": "UInt",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ServerIdentity",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "name",
+          "wire": "name",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "instanceName",
+          "wire": "instance_name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ServerFeatures",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "natDiscovery",
+          "wire": "nat_discovery",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "forwarding",
+          "wire": "forwarding",
+          "type": "Forwarding?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "e2ee",
+          "wire": "e2ee",
+          "type": "E2ee",
+          "default": "E2ee.ALLOWED",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Forwarding",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "threshold",
+          "wire": "threshold",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "modes",
+          "wire": "modes",
+          "type": "List<ForwardMode>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "LayerRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "layer",
+          "wire": "layer",
+          "type": "ForwardLayer",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DevicePolicy",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "control",
+          "wire": "control",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "files",
+          "wire": "files",
+          "type": "Boolean",
+          "default": "true",
+          "required": false
+        },
+        {
+          "name": "ports",
+          "wire": "ports",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "power",
+          "wire": "power",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "wol",
+          "wire": "wol",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "assist",
+          "wire": "assist",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "maxParticipants",
+          "wire": "max_participants",
+          "type": "UInt",
+          "default": "8u",
+          "required": false
+        },
+        {
+          "name": "camera",
+          "wire": "camera",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "listen",
+          "wire": "listen",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "HardwareInfo",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "cpu",
+          "wire": "cpu",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "baseBoard",
+          "wire": "base_board",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "video",
+          "wire": "video",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "memory",
+          "wire": "memory",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "screen",
+          "wire": "screen",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "mac",
+          "wire": "mac",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DeviceInitRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "installationId",
+          "wire": "installation_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "name",
+          "wire": "name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "os",
+          "wire": "os",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "timestamp",
+          "wire": "timestamp",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "proof",
+          "wire": "proof",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "capabilities",
+          "wire": "capabilities",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "policy",
+          "wire": "policy",
+          "type": "DevicePolicy",
+          "default": "DevicePolicy()",
+          "required": false
+        },
+        {
+          "name": "hardware",
+          "wire": "hardware",
+          "type": "HardwareInfo?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DeviceInitResponse",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "alias",
+          "wire": "alias",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Participant",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "participantId",
+          "wire": "participant_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "sessionId",
+          "wire": "session_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "userId",
+          "wire": "user_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "nickname",
+          "wire": "nickname",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "deviceAlias",
+          "wire": "device_alias",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "relation",
+          "wire": "relation",
+          "type": "Relation",
+          "default": "Relation.OWN",
+          "required": false
+        },
+        {
+          "name": "purpose",
+          "wire": "purpose",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "startedAt",
+          "wire": "started_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "UserSummary",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "userId",
+          "wire": "user_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "username",
+          "wire": "username",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "nickname",
+          "wire": "nickname",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Device",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "alias",
+          "wire": "alias",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "status",
+          "wire": "status",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "capabilities",
+          "wire": "capabilities",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "policy",
+          "wire": "policy",
+          "type": "DevicePolicy",
+          "default": "DevicePolicy()",
+          "required": false
+        },
+        {
+          "name": "wolSupported",
+          "wire": "wol_supported",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "wallpaperUrl",
+          "wire": "wallpaper_url",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "participants",
+          "wire": "participants",
+          "type": "List<Participant>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "lastSeenAt",
+          "wire": "last_seen_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "owner",
+          "wire": "owner",
+          "type": "UserSummary?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "granted",
+          "wire": "granted",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DeviceList",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "currentDevice",
+          "wire": "current_device",
+          "type": "Device",
+          "required": false
+        },
+        {
+          "name": "own",
+          "wire": "own",
+          "type": "List<Device>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "shared",
+          "wire": "shared",
+          "type": "List<Device>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DeviceDetail",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "alias",
+          "wire": "alias",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "os",
+          "wire": "os",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "online",
+          "wire": "online",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "registeredAt",
+          "wire": "registered_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "lastSeenAt",
+          "wire": "last_seen_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "connectId",
+          "wire": "connect_id",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "hardware",
+          "wire": "hardware",
+          "type": "HardwareInfo?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "owner",
+          "wire": "owner",
+          "type": "UserSummary?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "RenameRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "alias",
+          "wire": "alias",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "RenameResponse",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "alias",
+          "wire": "alias",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "WallpaperResponse",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "wallpaperUrl",
+          "wire": "wallpaper_url",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "WolInfoRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "mac",
+          "wire": "mac",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "innerIp",
+          "wire": "inner_ip",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "subnetMask",
+          "wire": "subnet_mask",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "WolInfoResponse",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "supported",
+          "wire": "supported",
+          "type": "Boolean",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "LoginRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "username",
+          "wire": "username",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "password",
+          "wire": "password",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "LoginResponse",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "accessToken",
+          "wire": "access_token",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "userId",
+          "wire": "user_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "username",
+          "wire": "username",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "nickname",
+          "wire": "nickname",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Me",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "userId",
+          "wire": "user_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "username",
+          "wire": "username",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "nickname",
+          "wire": "nickname",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AuthSession",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "deviceAlias",
+          "wire": "device_alias",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "createdAt",
+          "wire": "created_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "lastUsedAt",
+          "wire": "last_used_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "current",
+          "wire": "current",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AuthSessions",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "sessions",
+          "wire": "sessions",
+          "type": "List<AuthSession>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "GuestSession",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "guestToken",
+          "wire": "guest_token",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "expiresAt",
+          "wire": "expires_at",
+          "type": "Long",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Friend",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "user",
+          "wire": "user",
+          "type": "UserSummary",
+          "default": "UserSummary()",
+          "required": false
+        },
+        {
+          "name": "since",
+          "wire": "since",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FriendList",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "friends",
+          "wire": "friends",
+          "type": "List<Friend>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FriendRequestCreate",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "username",
+          "wire": "username",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FriendAccept",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "caps",
+          "wire": "caps",
+          "type": "List<String>",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FriendRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "id",
+          "wire": "id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "user",
+          "wire": "user",
+          "type": "UserSummary",
+          "default": "UserSummary()",
+          "required": false
+        },
+        {
+          "name": "createdAt",
+          "wire": "created_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FriendRequests",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "incoming",
+          "wire": "incoming",
+          "type": "List<FriendRequest>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "outgoing",
+          "wire": "outgoing",
+          "type": "List<FriendRequest>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Grants",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "default",
+          "wire": "default",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "devices",
+          "wire": "devices",
+          "type": "Map<String, List<String>>",
+          "default": "emptyMap()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "UpdateInfo",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "latest",
+          "wire": "latest",
+          "type": "ReleaseInfo?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ReleaseInfo",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "prerelease",
+          "wire": "prerelease",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "publishedAt",
+          "wire": "published_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "notes",
+          "wire": "notes",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "url",
+          "wire": "url",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "PresenceTicket",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "ticket",
+          "wire": "ticket",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "endpoints",
+          "wire": "endpoints",
+          "type": "List<String>",
+          "required": false
+        },
+        {
+          "name": "connectTimeoutMs",
+          "wire": "connect_timeout_ms",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "retryDelayMs",
+          "wire": "retry_delay_ms",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "maxReconnectDelayS",
+          "wire": "max_reconnect_delay_s",
+          "type": "UInt",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "CreateSessionRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "targetDeviceId",
+          "wire": "target_device_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "purpose",
+          "wire": "purpose",
+          "type": "Purpose",
+          "required": false
+        },
+        {
+          "name": "presence",
+          "wire": "presence",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "visit",
+          "wire": "visit",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SessionTarget",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "alias",
+          "wire": "alias",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "capabilities",
+          "wire": "capabilities",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "relation",
+          "wire": "relation",
+          "type": "Relation",
+          "default": "Relation.OWN",
+          "required": false
+        },
+        {
+          "name": "granted",
+          "wire": "granted",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SessionTicket",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "sessionId",
+          "wire": "session_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "ticket",
+          "wire": "ticket",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "endpoints",
+          "wire": "endpoints",
+          "type": "List<String>",
+          "required": false
+        },
+        {
+          "name": "connectTimeoutMs",
+          "wire": "connect_timeout_ms",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "retryDelayMs",
+          "wire": "retry_delay_ms",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "target",
+          "wire": "target",
+          "type": "SessionTarget",
+          "default": "SessionTarget()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistJoinRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "connectId",
+          "wire": "connect_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "pake",
+          "wire": "pake",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistHost",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "alias",
+          "wire": "alias",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistPending",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "requestId",
+          "wire": "request_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "mode",
+          "wire": "mode",
+          "type": "AssistMode",
+          "required": false
+        },
+        {
+          "name": "trusted",
+          "wire": "trusted",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "pake",
+          "wire": "pake",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "keyConfirm",
+          "wire": "key_confirm",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistAcceptRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "keyConfirm",
+          "wire": "key_confirm",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "visit",
+          "wire": "visit",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistJoin",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "sessionId",
+          "wire": "session_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "ticket",
+          "wire": "ticket",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "endpoints",
+          "wire": "endpoints",
+          "type": "List<String>",
+          "required": false
+        },
+        {
+          "name": "connectTimeoutMs",
+          "wire": "connect_timeout_ms",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "retryDelayMs",
+          "wire": "retry_delay_ms",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "target",
+          "wire": "target",
+          "type": "SessionTarget",
+          "default": "SessionTarget()",
+          "required": false
+        },
+        {
+          "name": "host",
+          "wire": "host",
+          "type": "AssistHost",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistPakeReply",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "allowed",
+          "wire": "allowed",
+          "type": "Boolean",
+          "required": false
+        },
+        {
+          "name": "mode",
+          "wire": "mode",
+          "type": "AssistMode",
+          "required": false
+        },
+        {
+          "name": "pake",
+          "wire": "pake",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "keyConfirm",
+          "wire": "key_confirm",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "trusted",
+          "wire": "trusted",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistDecision",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "allowed",
+          "wire": "allowed",
+          "type": "Boolean",
+          "required": false
+        },
+        {
+          "name": "refusal",
+          "wire": "refusal",
+          "type": "AssistRefusal?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "trusted",
+          "wire": "trusted",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FriendAccess",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "alias",
+          "wire": "alias",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "userId",
+          "wire": "user_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "nickname",
+          "wire": "nickname",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "grants",
+          "wire": "grants",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FriendAccessList",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "devices",
+          "wire": "devices",
+          "type": "List<FriendAccess>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SavedDevice",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "publisherDeviceId",
+          "wire": "publisher_device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "connectId",
+          "wire": "connect_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "remark",
+          "wire": "remark",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "isFavorite",
+          "wire": "is_favorite",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "lastConnectedAt",
+          "wire": "last_connected_at",
+          "type": "Long?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "favoritedAt",
+          "wire": "favorited_at",
+          "type": "Long?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SavedList",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "saved",
+          "wire": "saved",
+          "type": "List<SavedDevice>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FavoriteItem",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "connectId",
+          "wire": "connect_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "remark",
+          "wire": "remark",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "favoritedAt",
+          "wire": "favorited_at",
+          "type": "Long",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FavoritesRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "favorites",
+          "wire": "favorites",
+          "type": "List<FavoriteItem>",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistIdentity",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "connectId",
+          "wire": "connect_id",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "PowerRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "action",
+          "wire": "action",
+          "type": "PowerAction",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "PowerReceipt",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "requestId",
+          "wire": "request_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "currentDeviceInSameNetwork",
+          "wire": "current_device_in_same_network",
+          "type": "Boolean?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "assistCount",
+          "wire": "assist_count",
+          "type": "UInt?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "target",
+          "wire": "target",
+          "type": "WolTarget?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "WolTarget",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "mac",
+          "wire": "mac",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "innerIp",
+          "wire": "inner_ip",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "subnetMask",
+          "wire": "subnet_mask",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "PowerResult",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "code",
+          "wire": "code",
+          "type": "Int",
+          "required": false
+        },
+        {
+          "name": "message",
+          "wire": "message",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "RecordParty",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "name",
+          "wire": "name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "userId",
+          "wire": "user_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "username",
+          "wire": "username",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "nickname",
+          "wire": "nickname",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ViewerReport",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "route",
+          "wire": "route",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "relay",
+          "wire": "relay",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "seconds",
+          "wire": "seconds",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "width",
+          "wire": "width",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "height",
+          "wire": "height",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "fps",
+          "wire": "fps",
+          "type": "Float",
+          "default": "0f",
+          "required": false
+        },
+        {
+          "name": "rttMs",
+          "wire": "rtt_ms",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "stalls",
+          "wire": "stalls",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "reconnects",
+          "wire": "reconnects",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FileRecord",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "name",
+          "wire": "name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "count",
+          "wire": "count",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "bytes",
+          "wire": "bytes",
+          "type": "ULong",
+          "default": "0uL",
+          "required": false
+        },
+        {
+          "name": "upload",
+          "wire": "upload",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "outcome",
+          "wire": "outcome",
+          "type": "FileOutcome",
+          "default": "FileOutcome.DONE",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "HostReport",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "controlled",
+          "wire": "controlled",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "camera",
+          "wire": "camera",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "files",
+          "wire": "files",
+          "type": "List<FileRecord>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "moreFiles",
+          "wire": "more_files",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "ports",
+          "wire": "ports",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DirectRecord",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "startedAt",
+          "wire": "started_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "endedAt",
+          "wire": "ended_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "relation",
+          "wire": "relation",
+          "type": "Relation",
+          "default": "Relation.OWN",
+          "required": false
+        },
+        {
+          "name": "purpose",
+          "wire": "purpose",
+          "type": "Purpose",
+          "default": "Purpose.DESKTOP",
+          "required": false
+        },
+        {
+          "name": "admission",
+          "wire": "admission",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "hostName",
+          "wire": "host_name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "controllerName",
+          "wire": "controller_name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "controllerPlatform",
+          "wire": "controller_platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "RecordReport",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "visit",
+          "wire": "visit",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "hostDeviceId",
+          "wire": "host_device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "controllerDeviceId",
+          "wire": "controller_device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "direct",
+          "wire": "direct",
+          "type": "DirectRecord?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "viewer",
+          "wire": "viewer",
+          "type": "ViewerReport?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "host",
+          "wire": "host",
+          "type": "HostReport?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ConnectionRecord",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "id",
+          "wire": "id",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "host",
+          "wire": "host",
+          "type": "RecordParty",
+          "default": "RecordParty()",
+          "required": false
+        },
+        {
+          "name": "controller",
+          "wire": "controller",
+          "type": "RecordParty",
+          "default": "RecordParty()",
+          "required": false
+        },
+        {
+          "name": "relation",
+          "wire": "relation",
+          "type": "Relation",
+          "default": "Relation.OWN",
+          "required": false
+        },
+        {
+          "name": "admission",
+          "wire": "admission",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "purpose",
+          "wire": "purpose",
+          "type": "Purpose",
+          "default": "Purpose.DESKTOP",
+          "required": false
+        },
+        {
+          "name": "direct",
+          "wire": "direct",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "ip",
+          "wire": "ip",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "startedAt",
+          "wire": "started_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "endedAt",
+          "wire": "ended_at",
+          "type": "Long?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "outcome",
+          "wire": "outcome",
+          "type": "RecordOutcome",
+          "default": "RecordOutcome.OPEN",
+          "required": false
+        },
+        {
+          "name": "endReason",
+          "wire": "end_reason",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "reconnects",
+          "wire": "reconnects",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "viewer",
+          "wire": "viewer",
+          "type": "ViewerReport?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "hostReport",
+          "wire": "host_report",
+          "type": "HostReport?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AccountEvent",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "id",
+          "wire": "id",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "at",
+          "wire": "at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "kind",
+          "wire": "kind",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "actor",
+          "wire": "actor",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "target",
+          "wire": "target",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "detail",
+          "wire": "detail",
+          "type": "JsonElement",
+          "default": "JsonNull",
+          "required": false
+        },
+        {
+          "name": "ok",
+          "wire": "ok",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "ip",
+          "wire": "ip",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DeviceEvent",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "kind",
+          "wire": "kind",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "deviceName",
+          "wire": "device_name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Notice",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "id",
+          "wire": "id",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "kind",
+          "wire": "kind",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "data",
+          "wire": "data",
+          "type": "JsonElement",
+          "default": "JsonNull",
+          "required": false
+        },
+        {
+          "name": "createdAt",
+          "wire": "created_at",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "read",
+          "wire": "read",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "NoticeList",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "notices",
+          "wire": "notices",
+          "type": "List<Notice>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "unread",
+          "wire": "unread",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "NoticeRead",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "ids",
+          "wire": "ids",
+          "type": "List<Long>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "all",
+          "wire": "all",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "NoticeSetting",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "kind",
+          "wire": "kind",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "enabled",
+          "wire": "enabled",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "NoticeSettings",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "settings",
+          "wire": "settings",
+          "type": "List<NoticeSetting>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "CreateRoomRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "sessions",
+          "wire": "sessions",
+          "type": "List<String>",
+          "required": false
+        },
+        {
+          "name": "mode",
+          "wire": "mode",
+          "type": "ForwardMode",
+          "default": "ForwardMode.E2EE",
+          "required": false
+        },
+        {
+          "name": "offer",
+          "wire": "offer",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "RoomCreated",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "room",
+          "wire": "room",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "mode",
+          "wire": "mode",
+          "type": "ForwardMode",
+          "required": false
+        },
+        {
+          "name": "answer",
+          "wire": "answer",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "node",
+          "wire": "node",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "UpdateRoomRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "sessions",
+          "wire": "sessions",
+          "type": "List<String>?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "offer",
+          "wire": "offer",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "RoomUpdated",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "answer",
+          "wire": "answer",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SubscribeRequest",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "session",
+          "wire": "session",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "connection",
+          "wire": "connection",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "offer",
+          "wire": "offer",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "tracks",
+          "wire": "tracks",
+          "type": "List<String>?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "layer",
+          "wire": "layer",
+          "type": "ForwardLayer",
+          "default": "ForwardLayer.AUTO",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Subscription",
+      "ns": "API",
+      "file": "ApiDtos",
+      "fields": [
+        {
+          "name": "answer",
+          "wire": "answer",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "mode",
+          "wire": "mode",
+          "type": "ForwardMode",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Decoder",
+      "ns": "SessionJSON",
+      "file": "SessionDtos",
+      "fields": [
+        {
+          "name": "codec",
+          "wire": "codec",
+          "type": "Codec",
+          "required": false
+        },
+        {
+          "name": "chroma444",
+          "wire": "chroma444",
+          "type": "Boolean",
+          "required": false
+        },
+        {
+          "name": "bit10",
+          "wire": "bit10",
+          "type": "Boolean",
+          "required": false
+        },
+        {
+          "name": "width",
+          "wire": "width",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "height",
+          "wire": "height",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "hardware",
+          "wire": "hardware",
+          "type": "Boolean",
+          "required": false
+        },
+        {
+          "name": "av1VisibleSize",
+          "wire": "av1_visible_size",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "LocalDisplay",
+      "ns": "SessionJSON",
+      "file": "SessionDtos",
+      "fields": [
+        {
+          "name": "width",
+          "wire": "width",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "height",
+          "wire": "height",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "scale",
+          "wire": "scale",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "StreamSettings",
+      "ns": "SessionJSON",
+      "file": "SessionDtos",
+      "fields": [
+        {
+          "name": "quality",
+          "wire": "quality",
+          "type": "Quality",
+          "default": "Quality.AUTO",
+          "required": false
+        },
+        {
+          "name": "bitrateKbps",
+          "wire": "bitrate_kbps",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "fps",
+          "wire": "fps",
+          "type": "UInt",
+          "default": "0u",
+          "required": false
+        },
+        {
+          "name": "chroma444",
+          "wire": "chroma444",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "hdr",
+          "wire": "hdr",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "codec",
+          "wire": "codec",
+          "type": "Codec?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "cursor",
+          "wire": "cursor",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "weakNetwork",
+          "wire": "weak_network",
+          "type": "WeakNetwork",
+          "default": "WeakNetwork.BITRATE",
+          "required": false
+        },
+        {
+          "name": "cinema",
+          "wire": "cinema",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ConnectOptions",
+      "ns": "SessionJSON",
+      "file": "SessionDtos",
+      "fields": [
+        {
+          "name": "decoders",
+          "wire": "decoders",
+          "type": "List<Decoder>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "display",
+          "wire": "display",
+          "type": "LocalDisplay?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "stream",
+          "wire": "stream",
+          "type": "StreamSettings?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "e2eeOnly",
+          "wire": "e2ee_only",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Envelope",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "v",
+          "wire": "v",
+          "type": "UInt",
+          "default": "PROTOCOL_VERSION.toUInt()",
+          "required": true
+        },
+        {
+          "name": "type",
+          "wire": "type",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "id",
+          "wire": "id",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "re",
+          "wire": "re",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "sid",
+          "wire": "sid",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "generation",
+          "wire": "gen",
+          "type": "ULong?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "data",
+          "wire": "data",
+          "type": "JsonElement",
+          "default": "JsonNull",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Limits",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "maxFrameBytes",
+          "wire": "max_frame_bytes",
+          "type": "Int",
+          "required": false
+        },
+        {
+          "name": "maxSdpBytes",
+          "wire": "max_sdp_bytes",
+          "type": "Int",
+          "required": false
+        },
+        {
+          "name": "maxCandidates",
+          "wire": "max_candidates",
+          "type": "Int",
+          "required": false
+        },
+        {
+          "name": "ratePerS",
+          "wire": "rate_per_s",
+          "type": "UInt",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Hello",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "epoch",
+          "wire": "epoch",
+          "type": "ULong",
+          "default": "0uL",
+          "required": false
+        },
+        {
+          "name": "sessionId",
+          "wire": "session_id",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "resumeToken",
+          "wire": "resume_token",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "heartbeatMs",
+          "wire": "heartbeat_ms",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "idleTimeoutMs",
+          "wire": "idle_timeout_ms",
+          "type": "UInt",
+          "required": false
+        },
+        {
+          "name": "resumed",
+          "wire": "resumed",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "probeNodes",
+          "wire": "probe_nodes",
+          "type": "List<ProbeNode>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ProbeNode",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "id",
+          "wire": "id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "stun",
+          "wire": "stun",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "NodesRtt",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "rtt",
+          "wire": "rtt",
+          "type": "Map<String, UInt?>",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Ping",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "t",
+          "wire": "t",
+          "type": "Long",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ResumeRefreshAck",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "resumeToken",
+          "wire": "resume_token",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SessionStart",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "attemptId",
+          "wire": "attempt_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "options",
+          "wire": "options",
+          "type": "ConnectOptions",
+          "required": false
+        },
+        {
+          "name": "purpose",
+          "wire": "purpose",
+          "type": "Purpose?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "visit",
+          "wire": "visit",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "PeerIdentity",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "IceServer",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "urls",
+          "wire": "urls",
+          "type": "List<String>",
+          "required": false
+        },
+        {
+          "name": "username",
+          "wire": "username",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "credential",
+          "wire": "credential",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "RelayAccess",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "allowed",
+          "wire": "allowed",
+          "type": "Boolean",
+          "default": "true",
+          "required": false
+        },
+        {
+          "name": "reason",
+          "wire": "reason",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SessionStarted",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "participantId",
+          "wire": "participant_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "sessionId",
+          "wire": "session_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "iceServers",
+          "wire": "ice_servers",
+          "type": "List<IceServer>",
+          "required": false
+        },
+        {
+          "name": "forceRelay",
+          "wire": "force_relay",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "relay",
+          "wire": "relay",
+          "type": "RelayAccess",
+          "default": "RelayAccess()",
+          "required": false
+        },
+        {
+          "name": "host",
+          "wire": "host",
+          "type": "PeerIdentity",
+          "default": "PeerIdentity()",
+          "required": false
+        },
+        {
+          "name": "relation",
+          "wire": "relation",
+          "type": "Relation",
+          "default": "Relation.OWN",
+          "required": false
+        },
+        {
+          "name": "grants",
+          "wire": "grants",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ControllerInfo",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "alias",
+          "wire": "alias",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "userId",
+          "wire": "user_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "username",
+          "wire": "username",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "nickname",
+          "wire": "nickname",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "capsLimit",
+          "wire": "caps_limit",
+          "type": "List<String>?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "RtcDescription",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "attemptId",
+          "wire": "attempt_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "restart",
+          "wire": "restart",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        },
+        {
+          "name": "network",
+          "wire": "network",
+          "type": "Int",
+          "default": "0",
+          "required": false
+        },
+        {
+          "name": "sdp",
+          "wire": "sdp",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "Candidate",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "candidate",
+          "wire": "candidate",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "sdpMid",
+          "wire": "sdpMid",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "sdpMlineIndex",
+          "wire": "sdpMLineIndex",
+          "type": "Int?",
+          "default": "null",
+          "required": false
+        },
+        {
+          "name": "usernameFragment",
+          "wire": "usernameFragment",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "RtcCandidate",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "attemptId",
+          "wire": "attempt_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "candidate",
+          "wire": "candidate",
+          "type": "Candidate",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SessionPermissions",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "grants",
+          "wire": "grants",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SessionRelays",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "iceServers",
+          "wire": "ice_servers",
+          "type": "List<IceServer>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "relay",
+          "wire": "relay",
+          "type": "RelayAccess",
+          "default": "RelayAccess()",
+          "required": false
+        },
+        {
+          "name": "forward",
+          "wire": "forward",
+          "type": "Boolean?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SessionBudget",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "budgetKbps",
+          "wire": "budget_kbps",
+          "type": "UInt",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "SessionEnd",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "reason",
+          "wire": "reason",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ServerChanged",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "url",
+          "wire": "url",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "previous",
+          "wire": "previous",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "sha256",
+          "wire": "sha256",
+          "type": "String?",
+          "default": "null",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DeviceChanged",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "kind",
+          "wire": "kind",
+          "type": "DeviceChangeKind",
+          "required": false
+        },
+        {
+          "name": "device",
+          "wire": "device",
+          "type": "Device",
+          "required": false
+        },
+        {
+          "name": "shared",
+          "wire": "shared",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "FriendChanged",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "kind",
+          "wire": "kind",
+          "type": "FriendChangeKind",
+          "required": false
+        },
+        {
+          "name": "user",
+          "wire": "user",
+          "type": "UserSummary",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistJoinPush",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "requestId",
+          "wire": "request_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "controller",
+          "wire": "controller",
+          "type": "ControllerInfo",
+          "required": false
+        },
+        {
+          "name": "pake",
+          "wire": "pake",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistAcceptPush",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "requestId",
+          "wire": "request_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "keyConfirm",
+          "wire": "key_confirm",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "AssistCancelled",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "requestId",
+          "wire": "request_id",
+          "type": "String",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "PowerRequestPush",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "requestId",
+          "wire": "request_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "action",
+          "wire": "action",
+          "type": "PowerAction",
+          "required": false
+        },
+        {
+          "name": "requester",
+          "wire": "requester",
+          "type": "UserSummary",
+          "default": "UserSummary()",
+          "required": false
+        },
+        {
+          "name": "requesterDevice",
+          "wire": "requester_device",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "WolWake",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "fields": [
+        {
+          "name": "requestId",
+          "wire": "request_id",
+          "type": "String",
+          "required": false
+        },
+        {
+          "name": "target",
+          "wire": "target",
+          "type": "WolTarget",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DirectHello",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "name",
+          "wire": "name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "proof",
+          "wire": "proof",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "methods",
+          "wire": "methods",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "udpPort",
+          "wire": "udp_port",
+          "type": "Int",
+          "default": "0",
+          "required": false
+        },
+        {
+          "name": "admits",
+          "wire": "admits",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DirectAuth",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "method",
+          "wire": "method",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DirectPake",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "kind",
+          "wire": "kind",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "messages",
+          "wire": "messages",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "confirm",
+          "wire": "confirm",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "confirmation",
+          "wire": "confirmation",
+          "type": "Boolean",
+          "default": "false",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DirectConfirm",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "confirm",
+          "wire": "confirm",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DirectAuthorized",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "relation",
+          "wire": "relation",
+          "type": "Relation",
+          "default": "Relation.OWN",
+          "required": false
+        },
+        {
+          "name": "grants",
+          "wire": "grants",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "name",
+          "wire": "name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DirectPair",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "commit",
+          "wire": "commit",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DirectPairNonce",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "nonce",
+          "wire": "nonce",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "DirectPaired",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "grants",
+          "wire": "grants",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "name",
+          "wire": "name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "LanQuery",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "t",
+          "wire": "t",
+          "type": "String",
+          "default": "\"farwing.lan.query\"",
+          "required": true
+        },
+        {
+          "name": "v",
+          "wire": "v",
+          "type": "UInt",
+          "default": "PROTOCOL_VERSION.toUInt()",
+          "required": true
+        },
+        {
+          "name": "nonce",
+          "wire": "nonce",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "LanAnnounce",
+      "ns": "DirectJSON",
+      "file": "DirectDtos",
+      "fields": [
+        {
+          "name": "t",
+          "wire": "t",
+          "type": "String",
+          "default": "\"farwing.lan.announce\"",
+          "required": true
+        },
+        {
+          "name": "v",
+          "wire": "v",
+          "type": "UInt",
+          "default": "PROTOCOL_VERSION.toUInt()",
+          "required": true
+        },
+        {
+          "name": "deviceId",
+          "wire": "device_id",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "name",
+          "wire": "name",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "platform",
+          "wire": "platform",
+          "type": "Platform",
+          "default": "Platform.WINDOWS",
+          "required": false
+        },
+        {
+          "name": "version",
+          "wire": "version",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "publicKey",
+          "wire": "public_key",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "port",
+          "wire": "port",
+          "type": "Int",
+          "default": "0",
+          "required": false
+        },
+        {
+          "name": "udpPort",
+          "wire": "udp_port",
+          "type": "Int",
+          "default": "0",
+          "required": false
+        },
+        {
+          "name": "methods",
+          "wire": "methods",
+          "type": "List<String>",
+          "default": "emptyList()",
+          "required": false
+        },
+        {
+          "name": "ts",
+          "wire": "ts",
+          "type": "Long",
+          "default": "0L",
+          "required": false
+        },
+        {
+          "name": "nonce",
+          "wire": "nonce",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        },
+        {
+          "name": "sig",
+          "wire": "sig",
+          "type": "String",
+          "default": "\"\"",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "enums": [
+    {
+      "name": "E2ee",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "required",
+          "wire": "required"
+        },
+        {
+          "name": "allowed",
+          "wire": "allowed"
+        },
+        {
+          "name": "off",
+          "wire": "off"
+        }
+      ]
+    },
+    {
+      "name": "ForwardLayer",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "auto",
+          "wire": "auto"
+        },
+        {
+          "name": "main",
+          "wire": "main"
+        },
+        {
+          "name": "low",
+          "wire": "low"
+        }
+      ]
+    },
+    {
+      "name": "ForwardMode",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "e2ee",
+          "wire": "e2ee"
+        },
+        {
+          "name": "compatible",
+          "wire": "compatible"
+        }
+      ]
+    },
+    {
+      "name": "Relation",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "own",
+          "wire": "own"
+        },
+        {
+          "name": "friend",
+          "wire": "friend"
+        },
+        {
+          "name": "assist",
+          "wire": "assist"
+        },
+        {
+          "name": "trusted",
+          "wire": "trusted"
+        },
+        {
+          "name": "share",
+          "wire": "share"
+        }
+      ]
+    },
+    {
+      "name": "Purpose",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "desktop",
+          "wire": "desktop"
+        },
+        {
+          "name": "audio",
+          "wire": "audio"
+        },
+        {
+          "name": "files",
+          "wire": "files"
+        },
+        {
+          "name": "ports",
+          "wire": "ports"
+        },
+        {
+          "name": "diagnostics",
+          "wire": "diagnostics"
+        },
+        {
+          "name": "camera",
+          "wire": "camera"
+        }
+      ]
+    },
+    {
+      "name": "AssistMode",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "password",
+          "wire": "password"
+        },
+        {
+          "name": "confirmation",
+          "wire": "confirmation"
+        },
+        {
+          "name": "passwordConfirmation",
+          "wire": "password_confirmation"
+        }
+      ]
+    },
+    {
+      "name": "AssistRefusal",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "codeInvalid",
+          "wire": "code_invalid"
+        },
+        {
+          "name": "codeRequired",
+          "wire": "code_required"
+        },
+        {
+          "name": "rejected",
+          "wire": "rejected"
+        },
+        {
+          "name": "unavailable",
+          "wire": "unavailable"
+        }
+      ]
+    },
+    {
+      "name": "PowerAction",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "wake",
+          "wire": "wake"
+        },
+        {
+          "name": "reboot",
+          "wire": "reboot"
+        },
+        {
+          "name": "shutdown",
+          "wire": "shutdown"
+        }
+      ]
+    },
+    {
+      "name": "RecordOutcome",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "open",
+          "wire": "open"
+        },
+        {
+          "name": "ended",
+          "wire": "ended"
+        },
+        {
+          "name": "rejected",
+          "wire": "rejected"
+        },
+        {
+          "name": "codeInvalid",
+          "wire": "code_invalid"
+        },
+        {
+          "name": "noAnswer",
+          "wire": "no_answer"
+        },
+        {
+          "name": "busy",
+          "wire": "busy"
+        }
+      ]
+    },
+    {
+      "name": "FileOutcome",
+      "ns": "API",
+      "file": "ApiDtos",
+      "cases": [
+        {
+          "name": "done",
+          "wire": "done"
+        },
+        {
+          "name": "cancelled",
+          "wire": "cancelled"
+        },
+        {
+          "name": "failed",
+          "wire": "failed"
+        },
+        {
+          "name": "interrupted",
+          "wire": "interrupted"
+        }
+      ]
+    },
+    {
+      "name": "Codec",
+      "ns": "SessionJSON",
+      "file": "SessionDtos",
+      "cases": [
+        {
+          "name": "h264",
+          "wire": "h264"
+        },
+        {
+          "name": "hevc",
+          "wire": "hevc"
+        },
+        {
+          "name": "av1",
+          "wire": "av1"
+        }
+      ]
+    },
+    {
+      "name": "Quality",
+      "ns": "SessionJSON",
+      "file": "SessionDtos",
+      "cases": [
+        {
+          "name": "auto",
+          "wire": "auto"
+        },
+        {
+          "name": "low",
+          "wire": "low"
+        },
+        {
+          "name": "standard",
+          "wire": "standard"
+        },
+        {
+          "name": "high",
+          "wire": "high"
+        },
+        {
+          "name": "ultra",
+          "wire": "ultra"
+        },
+        {
+          "name": "custom",
+          "wire": "custom"
+        }
+      ]
+    },
+    {
+      "name": "WeakNetwork",
+      "ns": "SessionJSON",
+      "file": "SessionDtos",
+      "cases": [
+        {
+          "name": "bitrate",
+          "wire": "bitrate"
+        },
+        {
+          "name": "frameRate",
+          "wire": "frame_rate"
+        }
+      ]
+    },
+    {
+      "name": "Role",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "cases": [
+        {
+          "name": "host",
+          "wire": "host"
+        },
+        {
+          "name": "controller",
+          "wire": "controller"
+        }
+      ]
+    },
+    {
+      "name": "DeviceChangeKind",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "cases": [
+        {
+          "name": "added",
+          "wire": "added"
+        },
+        {
+          "name": "updated",
+          "wire": "updated"
+        },
+        {
+          "name": "removed",
+          "wire": "removed"
+        }
+      ]
+    },
+    {
+      "name": "FriendChangeKind",
+      "ns": "RealtimeJSON",
+      "file": "RealtimeDtos",
+      "cases": [
+        {
+          "name": "requestReceived",
+          "wire": "request_received"
+        },
+        {
+          "name": "requestAccepted",
+          "wire": "request_accepted"
+        },
+        {
+          "name": "requestRejected",
+          "wire": "request_rejected"
+        },
+        {
+          "name": "requestCancelled",
+          "wire": "request_cancelled"
+        },
+        {
+          "name": "removed",
+          "wire": "removed"
+        },
+        {
+          "name": "grantsChanged",
+          "wire": "grants_changed"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+name: iOS unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-ipa.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check Xcode and Swift
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          swift --version
+          major="$(xcodebuild -version | awk '/^Xcode / { split($2, v, "."); print v[1] }')"
+          test "${major:-0}" -ge 16 || { echo 'Xcode 16+ is required'; exit 1; }
+
+      - name: Test FarwingCore
+        run: swift test --package-path ios/Packages/FarwingCore
+
+      - name: Check Swift source contracts
+        run: |
+          node ios/Packages/FarwingCore/Tools/check-source-audit.test.mjs
+          node ios/Packages/FarwingCore/Tools/check-call-labels.mjs ios
+          node ios/Packages/FarwingCore/Tools/check-app-contracts.mjs
+
+      - name: Generate Xcode project
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+          xcodegen --version
+          xcodegen generate --spec ios/project.yml --project ios
+          plutil -lint ios/FarwingApp/Resources/Info.plist
+          plutil -lint ios/FarwingApp/Resources/Farwing.entitlements
+          plutil -lint ios/FarwingApp/Resources/FarwingMulticast.entitlements
+
+      - name: Build unsigned iPhone and iPad app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/Farwing.xcodeproj -scheme Farwing \
+            -configuration Release -sdk iphoneos -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+
+      - name: Validate app and package IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$PWD/ios/build/Build/Products/Release-iphoneos/Farwing.app"
+          test -d "$app"
+          test -f "$app/Info.plist"
+          plutil -lint "$app/Info.plist"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
+          test -n "$executable"
+          test -x "$app/$executable"
+          file "$app/$executable"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist" | grep -Fx AppIcon
+          test -f "$app/Assets.car"
+          find "$app" -maxdepth 1 -name 'AppIcon*.png' || true
+          package_dir="$(mktemp -d)"
+          mkdir -p "$package_dir/Payload"
+          ditto "$app" "$package_dir/Payload/Farwing.app"
+          (cd "$package_dir" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/Farwing-ios-unsigned.ipa" Payload)
+          unzip -t "$GITHUB_WORKSPACE/Farwing-ios-unsigned.ipa"
+          ls -lh "$GITHUB_WORKSPACE/Farwing-ios-unsigned.ipa"
+          shasum -a 256 "$GITHUB_WORKSPACE/Farwing-ios-unsigned.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Farwing-ios-unsigned
+          path: Farwing-ios-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
