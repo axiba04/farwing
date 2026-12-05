@@ -29,7 +29,7 @@ final class RemoteInputEngineTests: XCTestCase {
         let sink = InputRecorder(), input = RemoteInputEngine(sink: sink), viewport = try box()
         try await input.setControl(true)
         try await input.hardwarePointer(dx: 100, dy: 0, viewport: viewport, sensitivity: 200)
-        XCTAssertEqual(input.localPointer.value.x, 0.7, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(input.localPointer.value).x, 0.7, accuracy: 0.0001)
         try await input.hardwarePointer(dx: 10_000, dy: -10_000, viewport: viewport)
         XCTAssertEqual(input.localPointer.value, .init(x: 1, y: 0))
         await input.close()
