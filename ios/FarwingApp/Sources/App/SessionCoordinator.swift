@@ -79,7 +79,7 @@ import FarwingSessionCore
         remote.relaunch = { [weak self] relay in
             guard let self else { return }
             try await self.launches.withLock {
-                guard self.current?.id == previousId else { return }
+                guard await self.current?.id == previousId else { return }
                 try await self.launchSerial(title: title, purpose: purpose, watchOnly: watchOnly, key: key, visit: visit, connector: connector, initialRelay: relay, replacing: previousId)
             }
         }
