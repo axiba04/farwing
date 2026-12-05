@@ -48,14 +48,14 @@ final class DirectConnectTests: XCTestCase {
                 try await socket.enqueue(.of(DirectType.PAKE,body: DirectJSON.DirectPake(kind: DirectPakeKind.ASSIST,messages: messages,confirm: keys.map { FarwingCrypto.directConfirm(key: $0,role: "host",ekm: ekm) })))
                 let confirmation = await iterator.next(); let body = try XCTUnwrap(confirmation).body(DirectJSON.DirectConfirm.self)
                 XCTAssertTrue(FarwingCrypto.directConfirmMatches(key: keys[0],role: "controller",ekm: ekm,received: body.confirm))
-                try await socket.enqueue(.of(DirectType.AUTHORIZED,body: DirectJSON.DirectAuthorized(grants: [Caps.VIEW,Caps.INPUT])))
+                try await socket.enqueue(.of(DirectType.AUTHORIZED,body: DirectJSON.DirectAuthorized(grants: [Caps.VIEW,Caps.CONTROL])))
                 return keys[0]
             } catch { socket.close(); throw error }
         }
         defer { server.cancel(); socket.close() }
         let connection = try await DirectConnectClient(key: controller,name: "iPhone",version: "1").authenticate(connection: socket,ekm: ekm,authorization: .accessCode("482913"))
         let expected = try await server.value
-        XCTAssertEqual(connection.pakeKey,expected); XCTAssertEqual(connection.authorized.grants,[Caps.VIEW,Caps.INPUT])
+        XCTAssertEqual(connection.pakeKey,expected); XCTAssertEqual(connection.authorized.grants,[Caps.VIEW,Caps.CONTROL])
     }
     func testHostConfirmationUsesEmptyPakeAndWaitsForAuthorization() async throws {
         let host = FarwingCrypto.DeviceKey.generate(), socket = DirectFixture(), ekm = Data(repeating: 5,count: 32)

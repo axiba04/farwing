@@ -39,7 +39,7 @@ final class AppPreferencesTests: XCTestCase {
         mapper.substitutions = .init()
         XCTAssertEqual(mapper.event(physical: 1,usage: HidKeyMap.RIGHT_ALT,down: false)?.usage,HidKeyMap.ESCAPE)
         XCTAssertNil(mapper.event(physical: 1,usage: HidKeyMap.RIGHT_ALT,down: false))
-        _ = mapper.event(physical: 2,usage: HidKeyMap.LEFT_CTRL,down: true); _ = mapper.event(physical: 3,usage: HidKeyMap.keyboard(4),down: true)
-        XCTAssertEqual(mapper.releaseAll().map(\.usage),[HidKeyMap.keyboard(4),HidKeyMap.LEFT_CTRL])
+        _ = mapper.event(physical: 2,usage: HidKeyMap.keyboard(0xe0),down: true); _ = mapper.event(physical: 3,usage: HidKeyMap.keyboard(4),down: true)
+        XCTAssertEqual(mapper.releaseAll().map(\.usage),[HidKeyMap.keyboard(4),HidKeyMap.keyboard(0xe0)])
     }
 }
