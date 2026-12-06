@@ -149,6 +149,13 @@ import FarwingSessionCore
     func resetZoom() { transform = .init() }
     func resize(_ size: CGSize) { if stageSize != size { stageSize = size; transform = geometry?.constrain(transform) ?? .init() } }
     func pan(_ dx: CGFloat, _ dy: CGFloat) { transform = geometry?.constrain(.init(zoom: transform.zoom, panX: transform.panX + Float(dx), panY: transform.panY + Float(dy))) ?? transform }
+    func panChanged(_ dx: CGFloat, _ dy: CGFloat) -> VideoViewport? {
+        guard let geometry, dx.isFinite, dy.isFinite else { return nil }
+        let next = geometry.constrain(.init(zoom: transform.zoom, panX: transform.panX + Float(dx), panY: transform.panY + Float(dy)))
+        guard next != transform else { return nil }
+        transform = next
+        return viewport
+    }
     func pinch(_ factor: CGFloat, from: CGPoint, to: CGPoint) { transform = geometry?.pinch(transform: transform, factor: Float(factor), oldX: Float(from.x), oldY: Float(from.y), x: Float(to.x), y: Float(to.y)) ?? transform }
     func screenChanged() { if displayIdentity != screen?.id { displayIdentity = screen?.id; decodedSize = nil; firstRendered = false; resetZoom(); resetLag(); session.renderedFrames(nil) } }
     func rendered(_ count: Int64?) { session.renderedFrames(count); firstRendered = count.map { $0 > 0 } ?? false }

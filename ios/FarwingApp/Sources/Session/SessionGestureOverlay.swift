@@ -27,6 +27,7 @@ import FarwingSessionCore
     private var threeOrigin = CGPoint.zero
     private var threeDelta = CGSize.zero
     private var first = CGPoint.zero
+    private var edgeSlopCleared = false
     private var pinchCenter = CGPoint.zero
     private var span: CGFloat = 1
     private var peak = 0
@@ -126,7 +127,7 @@ import FarwingSessionCore
             }
             if points.isEmpty {
                 guard mode != .directTouch || current.containsPoint(x: point.x, y: point.y) else { continue }
-                box = current; first = point; peak = 0; dual = .pending; localGesture = false; threeFingers = false; gestureCancelled = false; threeDelta = .zero
+                box = current; first = point; edgeSlopCleared = false; peak = 0; dual = .pending; localGesture = false; threeFingers = false; gestureCancelled = false; threeDelta = .zero
             }
             guard points.count < 10 else { continue }
             identifiers[key] = nextId; nextId += 1; points[key] = point; peak = max(peak, points.count)
@@ -184,20 +185,24 @@ import FarwingSessionCore
         guard !localGesture, let box = model.viewport else { return }
         self.box = box
         if mode == .pointerMouse {
-            if points.count == 1, let key = points.keys.first, let point = points[key], let before = previous[key], edgePan(key, from: before, to: point, viewport: box) { return }
+            if points.count == 1, let key = points.keys.first, let point = points[key], let before = previous[key] {
+                if !edgeSlopCleared && hypot(point.x - first.x, point.y - first.y) > 8 { edgeSlopCleared = true }
+                if edgeSlopCleared && edgePan(key, from: before, to: point, viewport: box) { return }
+            }
             let positions = points.compactMap { key, point -> PointerContact? in identifiers[key].map { PointerContact(id: $0, x: point.x, y: point.y) } }, config = pointer
             model.inputQueue.send { try await $0.movePointerTouches(positions, pointer: config, viewport: box) }
         } else { for contact in touches { let key = ObjectIdentifier(contact); if sent.contains(key), let point = points[key] { touch(key, phase: .move, point: point, pressure: Float(contact.force/max(contact.maximumPossibleForce,1))) } } }
     }
     private func edgePan(_ key: ObjectIdentifier, from: CGPoint, to: CGPoint, viewport: VideoViewport) -> Bool {
         guard let model else { return false }
+        let dx = Float(to.x - from.x), dy = Float(to.y - from.y)
+        guard dx != 0 || dy != 0 else { return false }
         let position = viewport.project(x: model.localPointer.x, y: model.localPointer.y), factor = Float(min(max(model.preferences.mouseSensitivity, 20), 200))/100
-        let layout = resolveMouseControlsLayout(mode: model.preferences.mode(), mouseButtons: model.preferences.mouseButtons, virtualMouse: model.preferences.virtualMouse, keyboard: model.panel == .keyboard, drawer: model.panel == .controls, files: model.panel == .files, annotations: model.panel == .annotations)
-        let insets = PointerFrameInsets(left: 0, top: 0, right: (layout != .none ? 90 : 0) + Float(reservedInsets.trailing), bottom: (layout == .pointerBarAndWheel ? 74 : 0) + Float(reservedInsets.bottom), keyboardHeight: Float(model.keyboardHeight), edgeMarginPx: 14)
-        let step = computePointerEdgeStep(currentX: Float(position.x), currentY: Float(position.y), deltaX: Float(to.x - from.x)*factor, deltaY: Float(to.y - from.y)*factor, containerWidth: Float(bounds.width), containerHeight: Float(bounds.height), viewport: viewport, insets: insets)
+        let insets = PointerFrameInsets(left: 0, top: 0, right: Float(reservedInsets.trailing), bottom: Float(reservedInsets.bottom), keyboardHeight: Float(model.keyboardHeight), edgeMarginPx: 8)
+        let step = computePointerEdgeStep(currentX: Float(position.x), currentY: Float(position.y), deltaX: dx*factor, deltaY: dy*factor, containerWidth: Float(bounds.width), containerHeight: Float(bounds.height), viewport: viewport, insets: insets)
         guard step.translateSurfaceX != 0 || step.translateSurfaceY != 0 else { return false }
-        model.pan(CGFloat(step.translateSurfaceX), CGFloat(step.translateSurfaceY))
-        guard let shifted = model.viewport, let normalized = try? shifted.normalize(x: Double(step.pointerX), y: Double(step.pointerY)) else { return false }
+        guard let shifted = model.panChanged(CGFloat(step.translateSurfaceX), CGFloat(step.translateSurfaceY)),
+              let normalized = try? shifted.normalize(x: Double(step.pointerX), y: Double(step.pointerY)) else { return false }
         let id = identifiers[key]
         model.inputQueue.send { try await $0.syncPointerEdge(pointerId: id, x: to.x, y: to.y, viewport: shifted, nx: normalized.x, ny: normalized.y) }; return true
     }
@@ -231,7 +236,7 @@ import FarwingSessionCore
         }
         if points.isEmpty {
             if threeFingers { switch threeFingerAction(delta: threeDelta, cancelled: gestureCancelled) { case .keyboard: model?.setPanel(.keyboard); case .nextScreen: model?.switchScreen(1); case .previousScreen: model?.switchScreen(-1); case .none: break } }
-            box = nil; localGesture = false; threeFingers = false; peak = 0
+            box = nil; edgeSlopCleared = false; localGesture = false; threeFingers = false; peak = 0
         }
     }
     private func scheduleLongPress(_ key: ObjectIdentifier) {
@@ -245,7 +250,7 @@ import FarwingSessionCore
     }
     private func cancelSent() { for key in sent { if let point = points[key] { touch(key, phase: .cancel, point: point) } }; sent.removeAll() }
     func releaseAll() {
-        longPress?.cancel(); cancelSent(); points.removeAll(); identifiers.removeAll(); box = nil
+        longPress?.cancel(); cancelSent(); points.removeAll(); identifiers.removeAll(); box = nil; edgeSlopCleared = false
         for button in hardwareButtons.values { model?.inputQueue.send { try await $0.mouse(owner: "hardware-pointer", button: button, down: false) } }; hardwareButtons.removeAll()
         if activePencil != nil {
             activePencil = nil

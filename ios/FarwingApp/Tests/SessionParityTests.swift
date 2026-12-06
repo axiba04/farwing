@@ -205,4 +205,11 @@ final class SessionParityTests: XCTestCase {
         XCTAssertFalse(available(shared, .reboot))
         XCTAssertFalse(available(shared, .shutdown))
     }
+    func testUnzoomedViewportCannotPanSoEdgePanDoesNotTrapPointer() throws {
+        let geometry = try SessionViewportMath.Geometry(width: 844, height: 390, videoWidth: 1920, videoHeight: 1080, fill: false)
+        let base = SessionViewportMath.Transform()
+        XCTAssertEqual(geometry.constrain(.init(zoom: base.zoom, panX: -80, panY: -40)), base)
+        let zoomed = SessionViewportMath.Transform(zoom: 2, panX: 0, panY: 0)
+        XCTAssertNotEqual(geometry.constrain(.init(zoom: zoomed.zoom, panX: -80, panY: 0)), zoomed)
+    }
 }
