@@ -115,4 +115,51 @@ final class SessionParityTests: XCTestCase {
         XCTAssertTrue(policy.afterLink(remoteSet: true, revisionChanged: false))
         XCTAssertTrue(policy.afterLink(remoteSet: false, revisionChanged: true))
     }
+    func testMouseDiscGeometryHitZonesAndGuardBand() {
+        let geometry = MouseDiscGeometry(width: 118, height: 150, stroke: 2)
+        XCTAssertEqual(geometry.hitZone(x: 118 * 0.84, y: 118 * 0.16), .close)
+        XCTAssertEqual(geometry.hitZone(x: 118 * 0.70, y: 118 * 0.30), .none)
+        XCTAssertEqual(geometry.hitZone(x: geometry.scrollRect.midX, y: geometry.scrollRect.midY), .scroll)
+        XCTAssertEqual(geometry.hitZone(x: geometry.handleRect.midX, y: geometry.handleRect.midY), .handle)
+        XCTAssertEqual(geometry.hitZone(x: 24, y: geometry.midY - 20), .left)
+        XCTAssertEqual(geometry.hitZone(x: 94, y: geometry.midY - 20), .right)
+        XCTAssertEqual(geometry.hitZone(x: 59, y: geometry.bodyRect.maxY - 12), .palm)
+        XCTAssertEqual(geometry.hitZone(x: 0, y: 0), .none)
+    }
+    func testScrollIndicatorStrengthDecaysQuadratically() {
+        XCTAssertEqual(scrollIndicatorStrength(direction: 0, elapsedMs: 10), 0)
+        XCTAssertEqual(scrollIndicatorStrength(direction: 1, elapsedMs: 0), 1, accuracy: 0.001)
+        XCTAssertEqual(scrollIndicatorStrength(direction: -1, elapsedMs: 110, durationMs: 220), -0.25, accuracy: 0.001)
+        XCTAssertEqual(scrollIndicatorStrength(direction: 1, elapsedMs: 220, durationMs: 220), 0)
+    }
+    func testCombinationKeyStateRequiresExplicitEnableAndReleasesInReverse() {
+        var state = CombinationKeyState()
+        XCTAssertFalse(state.enabled)
+        XCTAssertFalse(state.toggle(0xe0))
+        XCTAssertTrue(state.sticky.isEmpty)
+        XCTAssertEqual(state.setEnabled(true), [])
+        XCTAssertTrue(state.toggle(0xe0))
+        XCTAssertTrue(state.toggle(0xe1))
+        XCTAssertTrue(state.contains(0xe0))
+        XCTAssertEqual(state.setEnabled(false), [0xe1, 0xe0])
+        XCTAssertTrue(state.sticky.isEmpty)
+    }
+    func testMacHostLocalizesModifierLabelsWithoutChangingUsage() {
+        let winMods = PcKeyboard.modifiers(.compact, macHost: false)
+        let macMods = PcKeyboard.modifiers(.compact, macHost: true)
+        XCTAssertEqual(winMods.map(\.usage), macMods.map(\.usage))
+        XCTAssertEqual(macMods.first { $0.usage == 0xe3 }?.label, "Cmd")
+        XCTAssertEqual(macMods.first { $0.usage == 0xe2 }?.label, "Opt")
+    }
+    func testSharedDeviceDisablesToolsLackingGrants() {
+        let own = API.Device(deviceId: "own-1", status: "online", wolSupported: true, owner: nil, granted: [])
+        XCTAssertTrue(available(own, .files))
+        XCTAssertTrue(available(own, .reboot))
+        let shared = API.Device(deviceId: "sh-1", status: "online", wolSupported: true, owner: API.UserSummary(userId: "u1", username: "friend"), granted: [Caps.VIEW, Caps.AUDIO])
+        XCTAssertTrue(available(shared, .view))
+        XCTAssertTrue(available(shared, .audio))
+        XCTAssertFalse(available(shared, .files))
+        XCTAssertFalse(available(shared, .reboot))
+        XCTAssertFalse(available(shared, .shutdown))
+    }
 }

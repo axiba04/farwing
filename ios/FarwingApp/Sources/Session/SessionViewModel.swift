@@ -15,6 +15,7 @@ import FarwingSessionCore
     @Published var navigation = SessionControlNavigation()
     var drawerPage: DrawerPage { navigation.page }
     let peripherals = SessionPeripherals()
+    let pip = RemotePiPManager()
     @Published private(set) var decodedSize: CGSize?
     @Published private(set) var lagAdvice: LagAdvice?
     private var lagAdvisor = QosLagAdvisor()
@@ -49,6 +50,19 @@ import FarwingSessionCore
         return try? SessionViewportMath.Geometry(width: Int(stageSize.width), height: Int(stageSize.height), videoWidth: Int(size.width), videoHeight: Int(size.height), fill: displayPreference.fillScreen)
     }
     var viewport: VideoViewport? { try? geometry?.viewport(screen: screen?.id ?? 0, transform: transform) }
+    var pointerScale: PointerScale {
+        guard let box = viewport else { return PointerScale() }
+        let size = videoGeometrySize(decoded: decodedSize, screen: screen)
+        return PointerScale.forViewport(box, remoteWidth: Int(size.width), remoteHeight: Int(size.height), sensitivity: preferences.mouseSensitivity)
+    }
+    var isMacHost: Bool {
+        let hostId = session.hostDeviceId
+        guard !hostId.isEmpty else { return false }
+        let all = (repository.data.devices?.own ?? []) + (repository.data.devices?.shared ?? [])
+        return all.first(where: { $0.deviceId == hostId })?.platform == .macos
+    }
+    var pipSupported: Bool { pip.isSupported }
+    var pipActive: Bool { pip.isActive }
     var hasControl: Bool { session.controlReady && session.peer.controlHeld && !watchOnly && resumed && confirmation == nil }
     var gesturesEnabled: Bool { hasControl && (panel == .none || panel == .keyboard) }
     var canDisplay: Bool { session.peer.permissions.contains(Caps.DISPLAY) && session.peer.features.contains(FppFeature.DISPLAY_CONFIG) }
@@ -62,9 +76,11 @@ import FarwingSessionCore
         self.remote = remote; self.repository = repository; self.coordinator = coordinator
         watchOnly = remote.watchOnly; inputQueue = SessionInputQueue(remote.session.input)
         inputQueue.onError = { [weak self] text in self?.toast(text); self?.updateGate() }
-        remote.session.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &observations)
+        remote.session.objectWillChange.sink { [weak self] in self?.objectWillChange.send(); self?.syncPiP() }.store(in: &observations)
         repository.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &observations)
         peripherals.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &observations)
+        pip.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &observations)
+        pip.onError = { [weak self] text in self?.toast(text) }
         session.$qos.sink { [weak self] snapshot in guard let self else { return }; self.lagAdvice = self.session.state == .playing && self.resumed ? self.lagAdvisor.sample(snapshot, nowMs: self.now) : nil }.store(in: &observations)
     }
     func start() {
@@ -87,7 +103,7 @@ import FarwingSessionCore
     }
     func stopUI() {
         mounted = false; tasks.forEach { $0.cancel() }; tasks.removeAll(); messageJob?.cancel()
-        peripherals.stop(); OrientationLockController.shared.restore()
+        peripherals.stop(); pip.dispose(); OrientationLockController.shared.restore()
         inputQueue.release(); session.renderedFrames(nil)
     }
     var now: Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1_000) }
@@ -96,7 +112,7 @@ import FarwingSessionCore
     func setPanel(_ value: SessionPanel) {
         let previous = panel; panel = value
         if value == .controls && previous != .controls { navigation.reset() }
-        if previous == .annotations && value != .annotations { run { try await self.session.annotation.show(false) } }
+        if previous == .annotations && value != .annotations && annotation.strokes.isEmpty && annotation.boards.isEmpty { run { try await self.session.annotation.show(false) } }
         if value == .annotations { run { try await self.session.annotation.show(true) } }
         updateGate(); updateToolbar()
     }
@@ -107,10 +123,23 @@ import FarwingSessionCore
     func tapOperations() { toolbar.tapOperations(now: now); setPanel(toolbar.panelOpen ? .controls : .none) }
     func dismissControls() { toolbar.tapOutside(now: now); setPanel(.none) }
     func rotate() { OrientationLockController.shared.toggle { [weak self] in self?.toast($0) } }
+    func togglePiP() {
+        if pip.isActive {
+            pip.stop()
+        } else {
+            dismissControls()
+            syncPiP()
+            pip.start()
+        }
+    }
+    func syncPiP() {
+        let size = videoGeometrySize(decoded: decodedSize, screen: screen)
+        pip.update(track: track, aspectSize: size, allowAutoStart: session.state == .playing && remote.purpose == .desktop && track != nil)
+    }
     func resetLag() { lagAdvisor.reset(); lagAdvice = nil }
     func ignoreLag() { lagAdvisor.ignore(nowMs: now); lagAdvice = nil }
     func reconnect(relay: Bool = false) { run { try await self.coordinator.reconnect(id: self.remote.id, relay: relay) } }
-    func videoSize(_ width: Int, _ height: Int) { let size = width > 0 && height > 0 ? CGSize(width: CGFloat(width), height: CGFloat(height)) : nil; if decodedSize != size { decodedSize = size; transform = geometry?.constrain(transform) ?? .init() } }
+    func videoSize(_ width: Int, _ height: Int) { let size = width > 0 && height > 0 ? CGSize(width: CGFloat(width), height: CGFloat(height)) : nil; if decodedSize != size { decodedSize = size; transform = geometry?.constrain(transform) ?? .init(); syncPiP() } }
     func updateGate() {
         let allow = resumed && !watchOnly && confirmation == nil && (panel == .none || panel == .keyboard)
         let session = session; inputQueue.send { _ in await session.setInputFocus(allow) }

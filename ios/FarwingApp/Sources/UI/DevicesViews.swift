@@ -129,7 +129,11 @@ enum DeviceFilter: String, CaseIterable { case all = "全部设备", online = "�
         app.perform { if tool == .wake { try await repository.power(id, .wake); app.message("已发送唤醒请求") } else { try await sessions.device(id, title: device.displayName, purpose: tool == .files ? .files : (tool == .audio ? .audio : .desktop), watchOnly: tool == .view) } }
     }
 }
-func available(_ device: API.Device, _ tool: DeviceTool) -> Bool { tool == .wake ? device.wolSupported && !device.online : device.online }
+func available(_ device: API.Device, _ tool: DeviceTool) -> Bool {
+    let permitted = device.owner == nil || device.granted.contains(tool.capability)
+    guard permitted else { return false }
+    return tool == .wake ? device.wolSupported && !device.online : device.online
+}
 @MainActor struct MoreToolsView: View {
     let id: String
     @EnvironmentObject private var app: AppContainer

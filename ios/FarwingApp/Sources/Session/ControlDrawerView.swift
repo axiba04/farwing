@@ -53,6 +53,9 @@ import FarwingSessionCore
             ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) {
                 quick("退出远控", "rectangle.portrait.and.arrow.right") { model.ask(.disconnect) }
                 quick("旋转屏幕", "rotate.right") { model.rotate() }
+                if model.pipSupported && model.remote.purpose == .desktop {
+                    quick("小窗模式", model.pipActive ? "pip.exit" : "pip.enter", selected: model.pipActive, enabled: model.track != nil) { model.togglePiP() }
+                }
                 quick("声音", model.session.peer.desktopAudioMuted ? "speaker.slash" : "speaker.wave.2", selected: !model.session.peer.desktopAudioMuted, enabled: allowed(Caps.AUDIO)) { model.session.setDesktopAudioMuted(!model.session.peer.desktopAudioMuted) }
                 quick("仅观看", "eye", selected: !model.session.peer.controlHeld, enabled: allowed(Caps.CONTROL)) { model.watch(model.session.peer.controlHeld) }
                 quick("全屏窗口", "arrow.up.left.and.arrow.down.right", selected: model.displayPreference.fillScreen) { model.fill(!model.displayPreference.fillScreen) }
@@ -206,6 +209,9 @@ import FarwingSessionCore
     private var more: some View {
         Group {
             SessionCard { SessionNavigationRow(title: "文件传输", icon: "folder", enabled: allowed(Caps.FILES)) { model.setPanel(.files) } }
+            if model.pipSupported && model.remote.purpose == .desktop {
+                SessionCard { SessionNavigationRow(title: model.pipActive ? "退出小窗模式" : "小窗模式", icon: "pip.enter", enabled: model.track != nil, arrow: false) { model.togglePiP() } }
+            }
             SessionCard { nav("网络状态", .network, subtitle: metric(model.session.qos.rttMs, unit: " ms"), icon: "wifi") }
             SessionCard { SessionToggle(title: "批注工具条", value: Binding(get: { model.panel == .annotations }, set: { model.setPanel($0 ? .annotations : .none) }), enabled: allowed(Caps.ANNOTATION) && model.session.peer.features.contains(FppFeature.ANNOTATION)) }
             SessionCard { SessionToggle(title: "使用安全中转连接", value: Binding(get: { model.session.peer.relayOnly }, set: { enabled in model.run { try await model.session.setRelayOnly(enabled) } }), enabled: model.session.peer.canForceRelay, subtitle: "远控卡顿时，可尝试开启以优化远控体验，仅本次远控生效。") }

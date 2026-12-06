@@ -26,10 +26,11 @@ import FarwingSessionCore
             ZStack {
                 VStack(spacing: 0) {
                     stage
-                    if model.panel == .keyboard { KeyboardSheetView(model: model, size: geometry.size).frame(maxHeight: min(420, max(140, (geometry.size.height-model.keyboardHeight)*0.58))) }
+                    if model.panel == .keyboard && !model.pipActive { KeyboardSheetView(model: model, size: geometry.size) }
                 }.padding(railInsets).padding(.bottom, model.keyboardHeight)
-                if model.panel == .controls || model.panel == .files { panel(in: CGSize(width: geometry.size.width-railInsets.leading-railInsets.trailing, height: geometry.size.height-railInsets.top-railInsets.bottom)).padding(railInsets) }
-                if model.panel == .none || model.panel == .controls { FloatingToolbarView(model: model, size: geometry.size) }
+                if model.panel == .controls && !model.pipActive { controlDrawerOverlay(in: CGSize(width: geometry.size.width-railInsets.leading-railInsets.trailing, height: geometry.size.height-railInsets.top-railInsets.bottom)).padding(railInsets) }
+                if model.panel == .files && !model.pipActive { FileTransferSheetView(model: model, transfers: transfers).transition(.move(edge: .bottom)) }
+                if (model.panel == .none || model.panel == .controls) && !model.pipActive { FloatingToolbarView(model: model, size: geometry.size, safeArea: geometry.safeAreaInsets) }
                 VStack {
                     if let message = model.message { Text(message).font(.system(size: 13)).foregroundColor(.white).padding(12).background(SessionStyle.dialog).cornerRadius(12).padding(.horizontal, 24).allowsHitTesting(false) }
                     Spacer()
@@ -61,13 +62,14 @@ import FarwingSessionCore
         GeometryReader { area in
             ZStack {
                 MetalVideoStage(track: model.track, screenId: model.screen?.id ?? 0, viewport: model.viewport, fill: model.displayPreference.fillScreen, rendered: model.rendered, onVideoSize: model.videoSize)
+                PiPSourceViewAnchor(manager: model.pip)
                 SessionGestureOverlay(model: model)
                 ParticipantPointersView(model: model)
-                if model.panel == .annotations { AnnotationOverlayView(model: model) }
-                if model.panel == .none {
+                if model.panel == .annotations || model.annotation.shown { AnnotationOverlayView(model: model, editing: model.panel == .annotations) }
+                if model.panel == .none && !model.pipActive {
                     if model.hasControl { MouseFloatingControlsView(model: model, size: area.size) }
                 }
-                if model.preferences.showNetworkHud && model.session.state == .playing && model.panel != .files {
+                if model.preferences.showNetworkHud && model.session.state == .playing && model.panel != .files && !model.pipActive {
                     VStack { Spacer(); HStack { Spacer(); QosHudOverlayView(model: model) } }
                 }
                 if model.session.state != .playing || model.track == nil { connectionCard }
@@ -117,11 +119,11 @@ import FarwingSessionCore
         if model.remote.purpose == .audio { return "桌面音频已连接" }
         return model.session.peer.permissions.contains(Caps.VIEW) ? "正在等待画面…" : "远端未授予观看权限"
     }
-    private func panel(in size: CGSize) -> some View {
+    private func controlDrawerOverlay(in size: CGSize) -> some View {
         let side = UIDevice.current.userInterfaceIdiom == .pad || size.width > size.height
         return ZStack(alignment: side ? .trailing : .bottom) {
             Color.black.opacity(0.25).onTapGesture { model.dismissControls() }
-            Group { if model.panel == .controls { ControlDrawerView(model: model) } else { FileTransferSheetView(model: model, transfers: transfers) } }
+            ControlDrawerView(model: model)
                 .frame(width: side ? min(430, size.width*0.55) : size.width, height: side ? size.height : min(650, size.height*0.88))
                 .transition(.move(edge: side ? .trailing : .bottom))
         }

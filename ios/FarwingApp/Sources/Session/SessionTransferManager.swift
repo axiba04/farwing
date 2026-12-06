@@ -7,6 +7,7 @@ import FarwingSessionCore
 struct SessionTransferItem: Identifiable {
     let id: UUID
     var engineId: UInt32?
+    var direction: TransferDirection = .upload
     var name: String
     var progress: TransferProgress?
     var preparing = true
@@ -47,7 +48,7 @@ struct SessionTransferItem: Identifiable {
             let sources = try await Task.detached { try Self.stage(urls, directory: staging) }.value
             guard !closed else { try? FileManager.default.removeItem(at: staging); return }
             let id = UUID(); metadata[id] = Resume(directory: staging, key: UUID().uuidString.lowercased(), remote: directory, upload: true, sources: sources)
-            items.append(.init(id: id, name: sources.first?.item.path ?? "文件")); launch(id)
+            items.append(.init(id: id, direction: .upload, name: sources.first?.item.path ?? "文件")); launch(id)
         } catch { try? FileManager.default.removeItem(at: staging); message = "读取文件失败，请检查文件访问权限或可用空间" }
     }
     nonisolated private static func stage(_ urls: [URL], directory: URL) throws -> [UploadSource] {
@@ -88,7 +89,7 @@ struct SessionTransferItem: Identifiable {
         do {
             let id = UUID(), directory = try PreferencesStore.downloadsDirectory().appendingPathComponent("下载-" + String(id.uuidString.prefix(8)), isDirectory: true)
             metadata[id] = Resume(directory: directory, key: UUID().uuidString.lowercased(), remote: entry.path, upload: false, sources: [])
-            items.append(.init(id: id, name: entry.name)); launch(id)
+            items.append(.init(id: id, direction: .download, name: entry.name)); launch(id)
         } catch { message = "无法创建下载目录" }
     }
     private func launch(_ id: UUID) {
@@ -119,7 +120,7 @@ struct SessionTransferItem: Identifiable {
         if let engineId = items.first(where: { $0.id == id })?.engineId { await engine.cancel(engineId, discard: true) }
         await jobs[id]?.value
         if let resume = metadata.removeValue(forKey: id), resume.upload { try? FileManager.default.removeItem(at: resume.directory) }
-        if let index = items.firstIndex(where: { $0.id == id }) { items[index].preparing = false; items[index].progress = TransferProgress(id: items[index].engineId ?? 0, direction: .upload, name: items[index].name, state: .cancelled); items[index].publishingError = nil }
+        if let index = items.firstIndex(where: { $0.id == id }) { items[index].preparing = false; items[index].progress = TransferProgress(id: items[index].engineId ?? 0, direction: items[index].direction, name: items[index].name, state: .cancelled); items[index].publishingError = nil }
     }
     func cancelAll() async { for id in items.map(\.id) where metadata[id] != nil { await cancel(id) } }
     func allowBackground() {

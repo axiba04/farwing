@@ -66,34 +66,54 @@ import FarwingSessionCore
 
 @MainActor struct AnnotationOverlayView: View {
     @ObservedObject var model: SessionViewModel
+    let editing: Bool
     @StateObject private var draft: AnnotationDraft
-    init(model: SessionViewModel) { self.model = model; _draft = StateObject(wrappedValue: AnnotationDraft(model)) }
+    init(model: SessionViewModel, editing: Bool) {
+        self.model = model
+        self.editing = editing
+        _draft = StateObject(wrappedValue: AnnotationDraft(model))
+    }
     var body: some View {
         ZStack(alignment: .top) {
-            Canvas { context, _ in
-                guard let box = model.viewport else { return }
-                context.clip(to: Path(CGRect(x: box.left, y: box.top, width: box.width, height: box.height)))
-                if let board = model.annotation.boards[box.screenId] { context.fill(Path(CGRect(x: box.left, y: box.top, width: box.width, height: box.height)), with: .color(SessionStyle.color(board))) }
-                let strokes = model.annotation.strokes.merging(draft.pending) { _, last in last }.values.filter { $0.screen == box.screenId } + (draft.active.map { [$0] } ?? [])
-                for stroke in strokes {
-                    guard let first = stroke.points.first else { continue }; let start = box.project(x: Double(first.x), y: Double(first.y))
-                    let width = max(1, Double(stroke.width)*box.width/Double(max(model.screen?.width ?? 1,1)))
-                    if stroke.points.count == 1 { context.fill(Path(ellipseIn: CGRect(x: start.x-width/2, y: start.y-width/2, width: width, height: width)), with: .color(SessionStyle.color(stroke.color))) }
-                    else { var path = Path(); path.move(to: CGPoint(x: start.x,y: start.y)); for point in stroke.points.dropFirst() { let projected = box.project(x: Double(point.x), y: Double(point.y)); path.addLine(to: CGPoint(x: projected.x,y: projected.y)) }; context.stroke(path, with: .color(SessionStyle.color(stroke.color)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)) }
-                }
-            }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { draft.move($0.location) }.onEnded { _ in draft.finish() })
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
-                    ForEach([UInt32(0xfff54b5a),0xff3a7bfc,0xfff5c542,0xff36c788,0xffffffff], id: \.self) { color in Button { draft.finish(); draft.ink = color; draft.erasing = false } label: { Circle().fill(SessionStyle.color(color)).frame(width: 24,height: 24).overlay(Circle().stroke(.white.opacity(draft.ink == color ? 1 : 0),lineWidth: 2)) }.accessibilityLabel("画笔颜色") }
-                    Menu("线宽 \(Int(draft.width))") { ForEach([Float(2),4,8,12], id: \.self) { width in Button("\(Int(width))") { draft.finish(); draft.width = width } } }
-                    Button(draft.erasing ? "画笔" : "橡皮") { draft.finish(); draft.erasing.toggle() }
-                    Button("白板", action: draft.board)
-                    Button("撤销", action: draft.undo).disabled(!model.annotation.canUndo)
-                    Button("重做", action: draft.redo).disabled(!model.annotation.canRedo)
-                    Button("清空", action: draft.clear)
-                    Button("完成", action: draft.close)
-                }.font(.caption).padding(12).background(SessionStyle.toolbar).cornerRadius(14)
-            }.padding(8).foregroundColor(.white)
-        }.onChange(of: model.screen?.id) { _ in draft.cancel() }.onChange(of: model.annotation.resetCount) { _ in draft.resetLocal() }.onDisappear { draft.cancel() }
+            canvas
+                .allowsHitTesting(editing)
+            if editing {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach([UInt32(0xfff54b5a),0xff3a7bfc,0xfff5c542,0xff36c788,0xffffffff], id: \.self) { color in Button { draft.finish(); draft.ink = color; draft.erasing = false } label: { Circle().fill(SessionStyle.color(color)).frame(width: 24,height: 24).overlay(Circle().stroke(.white.opacity(draft.ink == color ? 1 : 0),lineWidth: 2)) }.accessibilityLabel("画笔颜色") }
+                        Menu("线宽 \(Int(draft.width))") { ForEach([Float(2),4,8,12], id: \.self) { width in Button("\(Int(width))") { draft.finish(); draft.width = width } } }
+                        Button(draft.erasing ? "画笔" : "橡皮") { draft.finish(); draft.erasing.toggle() }
+                        Button("白板", action: draft.board)
+                        Button("撤销", action: draft.undo).disabled(!model.annotation.canUndo)
+                        Button("重做", action: draft.redo).disabled(!model.annotation.canRedo)
+                        Button("清空", action: draft.clear)
+                        Button("完成", action: draft.close)
+                    }.font(.caption).padding(12).background(SessionStyle.toolbar).cornerRadius(14)
+                }.padding(8).foregroundColor(.white)
+            }
+        }
+        .onChange(of: editing) { active in if !active { draft.finish() } }
+        .onChange(of: model.screen?.id) { _ in draft.cancel() }
+        .onChange(of: model.annotation.resetCount) { _ in draft.resetLocal() }
+        .onDisappear { draft.cancel() }
+    }
+    @ViewBuilder private var canvas: some View {
+        let drawing = Canvas { context, _ in
+            guard let box = model.viewport else { return }
+            context.clip(to: Path(CGRect(x: box.left, y: box.top, width: box.width, height: box.height)))
+            if let board = model.annotation.boards[box.screenId] { context.fill(Path(CGRect(x: box.left, y: box.top, width: box.width, height: box.height)), with: .color(SessionStyle.color(board))) }
+            let strokes = model.annotation.strokes.merging(draft.pending) { _, last in last }.values.filter { $0.screen == box.screenId } + (draft.active.map { [$0] } ?? [])
+            for stroke in strokes {
+                guard let first = stroke.points.first else { continue }; let start = box.project(x: Double(first.x), y: Double(first.y))
+                let width = max(1, Double(stroke.width)*box.width/Double(max(model.screen?.width ?? 1,1)))
+                if stroke.points.count == 1 { context.fill(Path(ellipseIn: CGRect(x: start.x-width/2, y: start.y-width/2, width: width, height: width)), with: .color(SessionStyle.color(stroke.color))) }
+                else { var path = Path(); path.move(to: CGPoint(x: start.x,y: start.y)); for point in stroke.points.dropFirst() { let projected = box.project(x: Double(point.x), y: Double(point.y)); path.addLine(to: CGPoint(x: projected.x,y: projected.y)) }; context.stroke(path, with: .color(SessionStyle.color(stroke.color)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)) }
+            }
+        }
+        if editing {
+            drawing.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { draft.move($0.location) }.onEnded { _ in draft.finish() })
+        } else {
+            drawing
+        }
     }
 }
