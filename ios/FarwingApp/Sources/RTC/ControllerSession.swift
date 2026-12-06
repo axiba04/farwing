@@ -356,6 +356,7 @@ private final class PermissionGate: @unchecked Sendable {
         try await display.turn(take, automatic: automatic, ask: ask); localTurn = take; await updateGate()
     }
     func setDesktopAudioMuted(_ muted: Bool) { peer.desktopAudioMuted = muted; publishMedia() }
+    func ensureAudioSessionForPiP() { try? runtime.acquireAudio() }
     func setMicrophone(_ enabled: Bool) async throws {
         guard !stopping else { throw CancellationError() }
         if enabled {

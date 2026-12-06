@@ -8,18 +8,22 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
     private let lock = NSLock()
     private var latest: RTCVideoFrame?
     private var scheduled = false
+    private var paused = false
     private var closed = false
     private let deliver: @MainActor (RTCVideoFrame) -> Void
     init(deliver: @escaping @MainActor (RTCVideoFrame) -> Void) { self.deliver = deliver }
     func setSize(_ size: CGSize) {}
+    func setPaused(_ value: Bool) {
+        lock.lock(); paused = value; if value { latest = nil }; lock.unlock()
+    }
     func renderFrame(_ frame: RTCVideoFrame?) {
         guard let frame else { return }
-        lock.lock(); guard !closed else { lock.unlock(); return }; latest = frame
+        lock.lock(); guard !closed && !paused else { lock.unlock(); return }; latest = frame
         let enqueue = !scheduled; scheduled = true; lock.unlock()
         if enqueue { DispatchQueue.main.async { [weak self] in self?.consume() } }
     }
     @MainActor private func consume() {
-        lock.lock(); let frame = closed ? nil : latest; latest = nil; scheduled = false; lock.unlock()
+        lock.lock(); let frame = (closed || paused) ? nil : latest; latest = nil; scheduled = false; lock.unlock()
         if let frame { deliver(frame) }
     }
     func close() { lock.lock(); closed = true; latest = nil; lock.unlock() }
@@ -61,6 +65,7 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
     let screenId: Int32
     let viewport: VideoViewport?
     let fill: Bool
+    var paused = false
     let rendered: (Int64?) -> Void
     let onVideoSize: (Int, Int) -> Void
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -72,6 +77,7 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
     func updateUIView(_ root: UIView, context: Context) {
         let coordinator = context.coordinator; coordinator.report = rendered; coordinator.onVideoSize = onVideoSize
         coordinator.bind(track, screen: screenId)
+        coordinator.setPaused(paused)
         coordinator.view?.videoContentMode = fill ? .scaleAspectFill : .scaleAspectFit
         if let box = viewport { coordinator.view?.frame = CGRect(x: box.left, y: box.top, width: box.width, height: box.height) }
         else { coordinator.view?.frame = root.bounds }
@@ -86,6 +92,7 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
         private var drawObserver: MetalDrawObserver?
         private weak var metal: MTKView?
         private var revision = 0
+        private var paused = false
         private var lastSize = CGSize.zero
         private var lastTimestamp: Int64?
         var report: (Int64?) -> Void = { _ in }
@@ -106,8 +113,9 @@ private final class MetalFrameBridge: NSObject, RTCVideoRenderer, @unchecked Sen
                 view.renderFrame(frame); self.installObserver()
                 if self.lastTimestamp != frame.timeStampNs { self.lastTimestamp = frame.timeStampNs; self.drawObserver?.submitted += 1 }
             }
-            bridge = renderer; value.add(renderer)
+            bridge = renderer; renderer.setPaused(paused); value.add(renderer)
         }
+        func setPaused(_ value: Bool) { paused = value; bridge?.setPaused(value) }
         func installObserver() {
             guard let view else { return }
             func find(_ view: UIView) -> MTKView? { if let view = view as? MTKView { return view }; for child in view.subviews { if let match = find(child) { return match } }; return nil }

@@ -63,7 +63,7 @@ import FarwingSessionCore
     private func stage(reservedInsets: EdgeInsets) -> some View {
         GeometryReader { area in
             ZStack {
-                MetalVideoStage(track: model.track, screenId: model.screen?.id ?? 0, viewport: model.viewport, fill: model.displayPreference.fillScreen, rendered: model.rendered, onVideoSize: model.videoSize)
+                MetalVideoStage(track: model.track, screenId: model.screen?.id ?? 0, viewport: model.viewport, fill: model.displayPreference.fillScreen, paused: model.pipActive || phase != .active, rendered: model.rendered, onVideoSize: model.videoSize)
                 PiPSourceViewAnchor(manager: model.pip)
                 SessionGestureOverlay(model: model, reservedInsets: reservedInsets)
                 ParticipantPointersView(model: model)

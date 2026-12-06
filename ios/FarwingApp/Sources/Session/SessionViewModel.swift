@@ -81,6 +81,7 @@ import FarwingSessionCore
         peripherals.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &observations)
         pip.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &observations)
         pip.onError = { [weak self] text in self?.toast(text) }
+        pip.onPrepareAudio = { [weak self] in self?.session.ensureAudioSessionForPiP() }
         session.$qos.sink { [weak self] snapshot in guard let self else { return }; self.lagAdvice = self.session.state == .playing && self.resumed ? self.lagAdvisor.sample(snapshot, nowMs: self.now) : nil }.store(in: &observations)
     }
     func start() {
@@ -99,6 +100,7 @@ import FarwingSessionCore
         } })
         tasks.append(Task { [weak self] in while !Task.isCancelled { try? await sleepMilliseconds(250); guard !Task.isCancelled, let self else { return }; self.elapsed = Int64(ProcessInfo.processInfo.systemUptime - self.startedAt); self.updateToolbar(); self.toolbar.tick(now: self.now) } })
         if remote.purpose == .files { setPanel(.files) }
+        syncPiP()
         updateGate()
     }
     func stopUI() {
@@ -157,7 +159,7 @@ import FarwingSessionCore
         return viewport
     }
     func pinch(_ factor: CGFloat, from: CGPoint, to: CGPoint) { transform = geometry?.pinch(transform: transform, factor: Float(factor), oldX: Float(from.x), oldY: Float(from.y), x: Float(to.x), y: Float(to.y)) ?? transform }
-    func screenChanged() { if displayIdentity != screen?.id { displayIdentity = screen?.id; decodedSize = nil; firstRendered = false; resetZoom(); resetLag(); session.renderedFrames(nil) } }
+    func screenChanged() { if displayIdentity != screen?.id { displayIdentity = screen?.id; decodedSize = nil; firstRendered = false; resetZoom(); resetLag(); session.renderedFrames(nil); syncPiP() } }
     func rendered(_ count: Int64?) { session.renderedFrames(count); firstRendered = count.map { $0 > 0 } ?? false }
     func updatePreferences(_ change: (inout RemotePreferences) -> Void) {
         do { try repository.updatePreferences { change(&$0.remote) }; let value = preferences; run { try await self.session.updatePreferences(value) } }
