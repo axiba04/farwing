@@ -1,10 +1,53 @@
 import XCTest
 import UIKit
+import SwiftUI
 import FarwingProtocol
 import FarwingSessionCore
 @testable import Farwing
 
 final class SessionParityTests: XCTestCase {
+    func testLandscapePhoneToolbarUsesRightEdgeAndTrailingSafeArea() {
+        let size = CGSize(width: 844, height: 390)
+        XCTAssertEqual(sessionToolbarPlacement(state: .expanded, panel: .none, pipActive: false, size: size, tablet: false, safeArea: EdgeInsets()), .trailing(64))
+        let safeArea = EdgeInsets(top: 10, leading: 44, bottom: 21, trailing: 44)
+        XCTAssertEqual(sessionToolbarPlacement(state: .expanded, panel: .controls, pipActive: false, size: size, tablet: false, safeArea: safeArea), .trailing(108))
+    }
+    func testLandscapeTabletToolbarUsesWiderRightRail() {
+        let size = CGSize(width: 1194, height: 834)
+        XCTAssertEqual(sessionToolbarPlacement(state: .expanded, panel: .none, pipActive: false, size: size, tablet: true, safeArea: EdgeInsets()), .trailing(72))
+        let safeArea = EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 12)
+        XCTAssertEqual(sessionToolbarPlacement(state: .expanded, panel: .controls, pipActive: false, size: size, tablet: true, safeArea: safeArea), .trailing(84))
+    }
+    func testPortraitToolbarAlwaysUsesBottomIncludingOnTablet() {
+        for tablet in [false, true] {
+            let size = tablet ? CGSize(width: 834, height: 1194) : CGSize(width: 390, height: 844)
+            XCTAssertEqual(sessionToolbarPlacement(state: .expanded, panel: .none, pipActive: false, size: size, tablet: tablet, safeArea: EdgeInsets()), .bottom(60))
+            let safeArea = EdgeInsets(top: 44, leading: 0, bottom: 34, trailing: 12)
+            XCTAssertEqual(sessionToolbarPlacement(state: .expanded, panel: .controls, pipActive: false, size: size, tablet: tablet, safeArea: safeArea), .bottom(94))
+        }
+    }
+    func testSquareWindowUsesBottomToolbar() {
+        XCTAssertEqual(sessionToolbarPlacement(state: .expanded, panel: .none, pipActive: false, size: CGSize(width: 600, height: 600), tablet: true, safeArea: EdgeInsets()), .bottom(60))
+    }
+    func testCollapsedHiddenAndObstructedToolbarsReserveNoSpace() {
+        let size = CGSize(width: 844, height: 390)
+        for state in [SessionToolbarState.collapsed, .hidden] {
+            for panel in [SessionPanel.none, .controls] {
+                XCTAssertEqual(sessionToolbarPlacement(state: state, panel: panel, pipActive: false, size: size, tablet: false, safeArea: EdgeInsets()), .none)
+            }
+        }
+        for panel in [SessionPanel.keyboard, .files, .annotations] {
+            XCTAssertEqual(sessionToolbarPlacement(state: .expanded, panel: panel, pipActive: false, size: size, tablet: false, safeArea: EdgeInsets()), .none)
+        }
+        for panel in [SessionPanel.none, .controls] {
+            XCTAssertEqual(sessionToolbarPlacement(state: .expanded, panel: panel, pipActive: true, size: size, tablet: true, safeArea: EdgeInsets()), .none)
+        }
+    }
+    func testToolbarReservedInsetsOnlyOccupyTheVisibleEdge() {
+        XCTAssertEqual(sessionToolbarReservedInsets(.none), EdgeInsets())
+        XCTAssertEqual(sessionToolbarReservedInsets(.trailing(108)), EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 108))
+        XCTAssertEqual(sessionToolbarReservedInsets(.bottom(94)), EdgeInsets(top: 0, leading: 0, bottom: 94, trailing: 0))
+    }
     func testEveryDrawerDestinationIsPresent() {
         XCTAssertEqual(Set(DrawerPage.allCases), Set([.home, .display, .resolution, .scale, .superScreen, .virtualDisplay, .removeVirtual, .security, .participants, .peripherals, .keyboard, .mouse, .more, .network, .toolbar, .advanced, .guide, .system]))
     }

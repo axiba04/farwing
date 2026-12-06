@@ -5,12 +5,14 @@ import FarwingSessionCore
 
 @MainActor struct SessionGestureOverlay: UIViewRepresentable {
     @ObservedObject var model: SessionViewModel
+    var reservedInsets: EdgeInsets = EdgeInsets()
     func makeUIView(context: Context) -> GestureSurface { GestureSurface(model: model) }
-    func updateUIView(_ view: GestureSurface, context: Context) { view.update(model) }
+    func updateUIView(_ view: GestureSurface, context: Context) { view.reservedInsets = reservedInsets; view.update(model) }
     static func dismantleUIView(_ uiView: GestureSurface, coordinator: ()) { uiView.releaseAll() }
 }
 
 @MainActor final class GestureSurface: UIView, UIGestureRecognizerDelegate {
+    var reservedInsets: EdgeInsets = EdgeInsets()
     private weak var model: SessionViewModel?
     private var points: [ObjectIdentifier: CGPoint] = [:]
     private var identifiers: [ObjectIdentifier: Int] = [:]
@@ -191,7 +193,7 @@ import FarwingSessionCore
         guard let model else { return false }
         let position = viewport.project(x: model.localPointer.x, y: model.localPointer.y), factor = Float(min(max(model.preferences.mouseSensitivity, 20), 200))/100
         let layout = resolveMouseControlsLayout(mode: model.preferences.mode(), mouseButtons: model.preferences.mouseButtons, virtualMouse: model.preferences.virtualMouse, keyboard: model.panel == .keyboard, drawer: model.panel == .controls, files: model.panel == .files, annotations: model.panel == .annotations)
-        let insets = PointerFrameInsets(left: 0, top: 0, right: layout != .none ? 90 : 0, bottom: layout == .pointerBarAndWheel ? 74 : 0, keyboardHeight: Float(model.keyboardHeight), edgeMarginPx: 14)
+        let insets = PointerFrameInsets(left: 0, top: 0, right: (layout != .none ? 90 : 0) + Float(reservedInsets.trailing), bottom: (layout == .pointerBarAndWheel ? 74 : 0) + Float(reservedInsets.bottom), keyboardHeight: Float(model.keyboardHeight), edgeMarginPx: 14)
         let step = computePointerEdgeStep(currentX: Float(position.x), currentY: Float(position.y), deltaX: Float(to.x - from.x)*factor, deltaY: Float(to.y - from.y)*factor, containerWidth: Float(bounds.width), containerHeight: Float(bounds.height), viewport: viewport, insets: insets)
         guard step.translateSurfaceX != 0 || step.translateSurfaceY != 0 else { return false }
         model.pan(CGFloat(step.translateSurfaceX), CGFloat(step.translateSurfaceY))

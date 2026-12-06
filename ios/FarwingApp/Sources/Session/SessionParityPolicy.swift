@@ -1,7 +1,24 @@
 import Foundation
 import CoreGraphics
+import SwiftUI
 import FarwingProtocol
 import FarwingSessionCore
+
+enum SessionToolbarPlacement: Equatable { case none, bottom(CGFloat), trailing(CGFloat) }
+
+func sessionToolbarPlacement(state: SessionToolbarState, panel: SessionPanel, pipActive: Bool, size: CGSize, tablet: Bool, safeArea: EdgeInsets) -> SessionToolbarPlacement {
+    guard state == .expanded, panel == .none || panel == .controls, !pipActive else { return .none }
+    if size.width > size.height { return .trailing((tablet ? 72 : 64) + safeArea.trailing) }
+    return .bottom(60 + safeArea.bottom)
+}
+
+func sessionToolbarReservedInsets(_ placement: SessionToolbarPlacement) -> EdgeInsets {
+    switch placement {
+    case .none: return EdgeInsets()
+    case .bottom(let height): return EdgeInsets(top: 0, leading: 0, bottom: height, trailing: 0)
+    case .trailing(let width): return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: width)
+    }
+}
 
 enum DrawerPage: String, CaseIterable {
     case home = "操作", display = "显示", resolution = "分辨率", scale = "缩放", superScreen = "超级屏", virtualDisplay = "新建虚拟屏", removeVirtual = "删除虚拟屏"

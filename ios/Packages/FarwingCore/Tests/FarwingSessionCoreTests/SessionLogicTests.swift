@@ -51,6 +51,31 @@ final class SessionLogicTests: XCTestCase {
         toolbar.tapOperations(now: 12_200)
         XCTAssertFalse(toolbar.panelOpen); XCTAssertEqual(toolbar.collapseAt, 17_200)
     }
+    func testHandleCanExpandRailAndOpenPanelInOneTap() {
+        var toolbar = SessionToolbarStateMachine()
+        toolbar.update(now: 0, playing: true, mode: .globalHide, panelOpen: false)
+        toolbar.tick(now: 5_000); XCTAssertEqual(toolbar.state, .collapsed)
+        toolbar.tapHandle(now: 6_000, openPanel: true)
+        XCTAssertEqual(toolbar.state, .expanded); XCTAssertTrue(toolbar.panelOpen)
+        XCTAssertNil(toolbar.collapseAt)
+        toolbar.tick(now: 20_000)
+        XCTAssertEqual(toolbar.state, .expanded); XCTAssertTrue(toolbar.panelOpen)
+        toolbar.tapOperations(now: 20_100)
+        XCTAssertFalse(toolbar.panelOpen); XCTAssertEqual(toolbar.collapseAt, 25_100)
+        toolbar.tick(now: 25_100); XCTAssertEqual(toolbar.state, .collapsed)
+    }
+    func testHandleDoesNotOpenPanelUnlessCollapsed() {
+        var toolbar = SessionToolbarStateMachine()
+        toolbar.tapHandle(now: 0, openPanel: true)
+        XCTAssertEqual(toolbar.state, .hidden); XCTAssertFalse(toolbar.panelOpen)
+        toolbar.update(now: 1_000, playing: true, mode: .globalHide, panelOpen: false)
+        toolbar.tapHandle(now: 2_000, openPanel: true)
+        XCTAssertEqual(toolbar.state, .expanded); XCTAssertFalse(toolbar.panelOpen)
+        XCTAssertEqual(toolbar.collapseAt, 6_000)
+        toolbar.update(now: 3_000, playing: true, mode: .globalHide, panelOpen: false, keyboard: true)
+        toolbar.tapHandle(now: 4_000, openPanel: true)
+        XCTAssertEqual(toolbar.state, .hidden); XCTAssertFalse(toolbar.panelOpen)
+    }
     func testDisplayRestoresOnceAndNeverUsesRemovedScreen() throws {
         var prefs = AppPreferences(installationId: "id",seed: "seed"); prefs.updateDeviceDisplayPref("host") { $0.screenId = 2; $0.width = 1920; $0.height = 1080; $0.scale = 150 }
         var saved = prefs.effectiveDisplay("host")

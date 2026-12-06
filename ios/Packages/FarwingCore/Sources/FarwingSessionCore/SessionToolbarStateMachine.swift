@@ -15,7 +15,11 @@ public struct SessionToolbarStateMachine: Sendable {
         if !self.playing || panelOpen || mode == .neverHide { expanded = true }
         self.playing = playing; self.obstructed = obstructed; self.mode = mode; self.panelOpen = panelOpen; interact(now: now)
     }
-    public mutating func tapHandle(now: Int64) { if state == .collapsed { expanded = true; interact(now: now) } }
+    public mutating func tapHandle(now: Int64, openPanel: Bool = false) {
+        guard state == .collapsed else { return }
+        if openPanel { setPanelOpen(true, now: now) }
+        else { expanded = true; interact(now: now) }
+    }
     public mutating func tapOperations(now: Int64) { if state == .expanded { setPanelOpen(!panelOpen, now: now) } }
     public mutating func tapOutside(now: Int64) { if panelOpen && state == .expanded { setPanelOpen(false, now: now, delay: Self.outsideDelayMs) } }
     public mutating func interact(now: Int64) { scheduleCollapse(now: now, delay: Self.autoHideMs) }

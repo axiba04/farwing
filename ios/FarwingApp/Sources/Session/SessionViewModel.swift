@@ -119,7 +119,7 @@ import FarwingSessionCore
     func foreground(_ active: Bool) { resumed = active; if !active { inputQueue.release(); resetLag() }; updateGate() }
     func open(_ page: DrawerPage) { navigation.open(page) }
     func back() { if !navigation.back() { setPanel(.none) } }
-    func tapHandle() { toolbar.tapHandle(now: now) }
+    func tapHandle() { toolbar.tapHandle(now: now, openPanel: true); setPanel(toolbar.panelOpen ? .controls : .none) }
     func tapOperations() { toolbar.tapOperations(now: now); setPanel(toolbar.panelOpen ? .controls : .none) }
     func dismissControls() { toolbar.tapOutside(now: now); setPanel(.none) }
     func rotate() { OrientationLockController.shared.toggle { [weak self] in self?.toast($0) } }

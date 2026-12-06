@@ -23,12 +23,14 @@ import FarwingSessionCore
     }
     var body: some View {
         GeometryReader { geometry in
+            let placement = sessionToolbarPlacement(state: model.toolbar.state, panel: model.panel, pipActive: model.pipActive, size: geometry.size, tablet: UIDevice.current.userInterfaceIdiom == .pad, safeArea: geometry.safeAreaInsets)
+            let railInsets = sessionToolbarReservedInsets(placement)
             ZStack {
                 VStack(spacing: 0) {
-                    stage
+                    stage(reservedInsets: railInsets)
                     if model.panel == .keyboard && !model.pipActive { KeyboardSheetView(model: model, size: geometry.size) }
-                }.padding(railInsets).padding(.bottom, model.keyboardHeight)
-                if model.panel == .controls && !model.pipActive { controlDrawerOverlay(in: CGSize(width: geometry.size.width-railInsets.leading-railInsets.trailing, height: geometry.size.height-railInsets.top-railInsets.bottom)).padding(railInsets) }
+                }.padding(.bottom, model.keyboardHeight)
+                if model.panel == .controls && !model.pipActive { controlDrawerOverlay(in: CGSize(width: max(0, geometry.size.width-railInsets.trailing), height: max(0, geometry.size.height-railInsets.bottom)), landscape: geometry.size.width > geometry.size.height).padding(railInsets) }
                 if model.panel == .files && !model.pipActive { FileTransferSheetView(model: model, transfers: transfers).transition(.move(edge: .bottom)) }
                 if (model.panel == .none || model.panel == .controls) && !model.pipActive { FloatingToolbarView(model: model, size: geometry.size, safeArea: geometry.safeAreaInsets) }
                 VStack {
@@ -58,19 +60,19 @@ import FarwingSessionCore
             .onChange(of: model.session.feedback) { value in if let value { model.toast(value); model.session.feedback = nil } }
             .onChange(of: app.notice?.id) { _ in if let notice = app.notice { model.toast(notice.message); app.notice = nil } }
     }
-    private var stage: some View {
+    private func stage(reservedInsets: EdgeInsets) -> some View {
         GeometryReader { area in
             ZStack {
                 MetalVideoStage(track: model.track, screenId: model.screen?.id ?? 0, viewport: model.viewport, fill: model.displayPreference.fillScreen, rendered: model.rendered, onVideoSize: model.videoSize)
                 PiPSourceViewAnchor(manager: model.pip)
-                SessionGestureOverlay(model: model)
+                SessionGestureOverlay(model: model, reservedInsets: reservedInsets)
                 ParticipantPointersView(model: model)
                 if model.panel == .annotations || model.annotation.shown { AnnotationOverlayView(model: model, editing: model.panel == .annotations) }
                 if model.panel == .none && !model.pipActive {
-                    if model.hasControl { MouseFloatingControlsView(model: model, size: area.size) }
+                    if model.hasControl { MouseFloatingControlsView(model: model, size: area.size, reservedInsets: reservedInsets) }
                 }
                 if model.preferences.showNetworkHud && model.session.state == .playing && model.panel != .files && !model.pipActive {
-                    VStack { Spacer(); HStack { Spacer(); QosHudOverlayView(model: model) } }
+                    VStack { Spacer(); HStack { Spacer(); QosHudOverlayView(model: model, reservedInsets: reservedInsets) } }
                 }
                 if model.session.state != .playing || model.track == nil { connectionCard }
                 VStack {
@@ -93,15 +95,6 @@ import FarwingSessionCore
             }.clipped().onAppear { model.resize(area.size) }.onChange(of: area.size) { model.resize($0) }
         }
     }
-    private var railInsets: EdgeInsets {
-        guard model.toolbar.state == .expanded, model.panel == .none || model.panel == .controls else { return EdgeInsets() }
-        switch model.preferences.toolbarDockEdge {
-        case "LEFT": return EdgeInsets(top: 0, leading: 60, bottom: 0, trailing: 0)
-        case "TOP": return EdgeInsets(top: 56, leading: 0, bottom: 0, trailing: 0)
-        case "BOTTOM": return EdgeInsets(top: 0, leading: 0, bottom: 56, trailing: 0)
-        default: return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 60)
-        }
-    }
     private var connectionCard: some View {
         VStack(spacing: 16) {
             if model.session.state != .playing && !model.session.state.ended { ProgressView().tint(.white) }
@@ -119,13 +112,14 @@ import FarwingSessionCore
         if model.remote.purpose == .audio { return "桌面音频已连接" }
         return model.session.peer.permissions.contains(Caps.VIEW) ? "正在等待画面…" : "远端未授予观看权限"
     }
-    private func controlDrawerOverlay(in size: CGSize) -> some View {
-        let side = UIDevice.current.userInterfaceIdiom == .pad || size.width > size.height
-        return ZStack(alignment: side ? .trailing : .bottom) {
+    private func controlDrawerOverlay(in size: CGSize, landscape: Bool) -> some View {
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        let width = landscape ? min(430, size.width * 0.55) : (tablet ? min(520, size.width) : size.width)
+        return ZStack(alignment: landscape ? .trailing : .bottom) {
             Color.black.opacity(0.25).onTapGesture { model.dismissControls() }
             ControlDrawerView(model: model)
-                .frame(width: side ? min(430, size.width*0.55) : size.width, height: side ? size.height : min(650, size.height*0.88))
-                .transition(.move(edge: side ? .trailing : .bottom))
+                .frame(width: width, height: landscape ? size.height : min(650, size.height*0.88))
+                .transition(.move(edge: landscape ? .trailing : .bottom))
         }
     }
 }

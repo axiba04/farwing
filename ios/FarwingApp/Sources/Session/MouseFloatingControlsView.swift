@@ -80,6 +80,7 @@ private func trianglePath(cx: CGFloat, tipY: CGFloat, halfW: CGFloat, dy: CGFloa
 @MainActor struct MouseFloatingControlsView: View {
     @ObservedObject var model: SessionViewModel
     let size: CGSize
+    var reservedInsets: EdgeInsets = EdgeInsets()
     @State private var expanded = false
     @State private var barOffset = CGSize.zero
     @State private var barDrag = CGSize.zero
@@ -99,11 +100,11 @@ private func trianglePath(cx: CGFloat, tipY: CGFloat, halfW: CGFloat, dy: CGFloa
     }
 
     private var barSize: CGSize { CGSize(width: 54 + 6 + 22 + 6 + 54, height: 54) }
-    private var barBase: CGPoint { CGPoint(x: size.width / 2, y: max(33, size.height - 41)) }
+    private var barBase: CGPoint { CGPoint(x: size.width / 2, y: max(33, size.height - reservedInsets.bottom - 41)) }
     private var barCenter: CGPoint { clampedCenter(base: barBase, offset: CGSize(width: barOffset.width + barDrag.width, height: barOffset.height + barDrag.height), extent: barSize) }
 
     private var wheelExtent: CGSize { expanded ? CGSize(width: 118, height: 150) : CGSize(width: 44 + 6 + 30, height: 54) }
-    private var wheelBase: CGPoint { CGPoint(x: max(wheelExtent.width / 2 + 6, size.width - wheelExtent.width / 2 - 10), y: size.height / 2) }
+    private var wheelBase: CGPoint { CGPoint(x: max(wheelExtent.width / 2 + 6, size.width - reservedInsets.trailing - wheelExtent.width / 2 - 10), y: size.height / 2) }
     private var wheelCenter: CGPoint { clampedCenter(base: wheelBase, offset: CGSize(width: wheelOffset.width + wheelDrag.width, height: wheelOffset.height + wheelDrag.height), extent: wheelExtent) }
 
     var body: some View {
@@ -161,9 +162,9 @@ private func trianglePath(cx: CGFloat, tipY: CGFloat, halfW: CGFloat, dy: CGFloa
     private func clampedCenter(base: CGPoint, offset: CGSize, extent: CGSize) -> CGPoint {
         let margin: CGFloat = 6
         let minX = extent.width / 2 + margin
-        let maxX = max(minX, size.width - extent.width / 2 - margin)
+        let maxX = max(minX, size.width - reservedInsets.trailing - extent.width / 2 - margin)
         let minY = extent.height / 2 + margin
-        let maxY = max(minY, size.height - extent.height / 2 - margin)
+        let maxY = max(minY, size.height - reservedInsets.bottom - extent.height / 2 - margin)
         return CGPoint(
             x: min(max(base.x + offset.width, minX), maxX),
             y: min(max(base.y + offset.height, minY), maxY)
